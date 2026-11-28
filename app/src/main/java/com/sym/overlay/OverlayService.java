@@ -935,7 +935,7 @@ public class OverlayService extends Service {
                 private boolean moved, longFired;
                 private long lastTap;
                 private final Runnable press = new Runnable() {
-                    @Override public void run() { longFired = true; ackSeen(); }
+                    @Override public void run() { longFired = true; showInput(); }
                 };
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     switch (e.getActionMasked()) {
@@ -969,7 +969,6 @@ public class OverlayService extends Service {
                                 else ui.post(hideCard);
                             } else {
                                 lastTap = now;
-                                showInput();
                             }
                             return true;
                     }
