@@ -11,6 +11,7 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -29,6 +30,8 @@ import android.widget.TextView;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -52,6 +55,7 @@ public class OverlayService extends Service {
     private ErrorScreen full;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile boolean running = true;
+    private MediaPlayer mp;
 
     private final Runnable hideCard = new Runnable() {
         @Override public void run() {
@@ -731,6 +735,31 @@ public class OverlayService extends Service {
         }
     }
 
+    private void playBytes(final byte[] audio) {
+        ui.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    File f = new File(getCacheDir(), "speak.wav");
+                    FileOutputStream fo = new FileOutputStream(f);
+                    fo.write(audio);
+                    fo.close();
+                    if (mp != null) {
+                        try { mp.stop(); } catch (Throwable ignored) {}
+                        mp.release();
+                        mp = null;
+                    }
+                    mp = new MediaPlayer();
+                    mp.setDataSource(f.getPath());
+                    mp.prepare();
+                    mp.start();
+                    Log.i(TAG, "speaking " + audio.length + " bytes");
+                } catch (Throwable e) {
+                    Log.e(TAG, "play failed", e);
+                }
+            }
+        });
+    }
+
     private void serve() {
         ServerSocket ss = null;
         try {
@@ -775,7 +804,7 @@ public class OverlayService extends Service {
                     try { len = Integer.parseInt(low.substring(15).trim()); } catch (Exception ignored) {}
                 }
             }
-            byte[] bb = new byte[Math.max(0, Math.min(len, 65536))];
+            byte[] bb = new byte[Math.max(0, Math.min(len, 4 * 1024 * 1024))];
             int off = 0;
             int r;
             while (off < bb.length && (r = in.read(bb, off, bb.length - off)) > 0) off += r;
@@ -805,6 +834,11 @@ public class OverlayService extends Service {
                 out = "{\"ok\":true}";
             } else if (path.startsWith("/error")) {
                 show("", "error", 12000, true);
+                out = "{\"ok\":true}";
+            } else if (path.startsWith("/speak")) {
+                byte[] audio = new byte[off];
+                System.arraycopy(bb, 0, audio, 0, off);
+                if (off > 44) playBytes(audio);
                 out = "{\"ok\":true}";
             } else if (path.startsWith("/hide")) {
                 ui.post(hideCard);
