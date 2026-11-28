@@ -209,8 +209,8 @@ public class OverlayService extends Service {
         StringBuilder o = new StringBuilder();
         for (int i = 0; i < v.length(); i++) {
             char ch = v.charAt(i);
-            if (ch == 0x22) o.append("\u0022");
-            else if (ch == 0x5c) o.append("\u005c");
+            if (ch == 0x22) o.append((char) 0x22);
+            else if (ch == 0x5c) o.append((char) 0x5c);
             else if (ch < 0x20) o.append(' ');
             else o.append(ch);
         }
