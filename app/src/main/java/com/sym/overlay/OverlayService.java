@@ -92,7 +92,7 @@ public class OverlayService extends Service {
     @Override
     public int onStartCommand(Intent it, int flags, int startId) {
         if (it != null && "TEST".equals(it.getAction())) {
-            show("测试：卡能浮起来", "annoyed", 5000);
+            show("测试：卡能浮起来", "annoyed", 5000, false);
         }
         return START_STICKY;
     }
@@ -181,12 +181,13 @@ public class OverlayService extends Service {
         }
     }
 
-    private void show(final String text, final String mood, final long ms) {
+    private void show(final String text, final String mood, final long ms, final boolean lock) {
         ui.post(new Runnable() {
             @Override public void run() {
                 if ("error".equals(mood)) {
-                    if (full != null) full.show(text, ms);
+                    if (full != null) full.show(text, ms, lock);
                     buzz("angry");
+                    beep();
                     ui.removeCallbacks(hideFull);
                     if (ms > 0) ui.postDelayed(hideFull, ms);
                     return;
@@ -198,10 +199,24 @@ public class OverlayService extends Service {
                 card.animate().alpha(1f).setDuration(160).start();
                 card.glitch();
                 buzz(mood);
+                if ("angry".equals(mood)) beep();
                 ui.removeCallbacks(hideCard);
                 if (ms > 0) ui.postDelayed(hideCard, ms);
             }
         });
+    }
+
+    private void beep() {
+        try {
+            final android.media.ToneGenerator tg = new android.media.ToneGenerator(
+                    android.media.AudioManager.STREAM_NOTIFICATION, 95);
+            tg.startTone(android.media.ToneGenerator.TONE_CDMA_ABBR_ALERT, 220);
+            ui.postDelayed(new Runnable() {
+                @Override public void run() { tg.release(); }
+            }, 900);
+        } catch (Throwable e) {
+            Log.e(TAG, "beep failed", e);
+        }
     }
 
     private void buzz(String mood) {
@@ -235,6 +250,7 @@ public class OverlayService extends Service {
         private final Handler h = new Handler(Looper.getMainLooper());
         private long until = 0;
         private String base = "";
+        private String mood = "calm";
         private int tickN = 0;
 
         private final Runnable tick = new Runnable() {
@@ -258,24 +274,24 @@ public class OverlayService extends Service {
                     return;
                 }
                 tickN++;
-                int dx = rnd.nextInt(13) - 6;
-                int dy = rnd.nextInt(9) - 4;
+                int dx = rnd.nextInt(15) - 7;
+                int dy = rnd.nextInt(11) - 5;
                 r.setTranslationX(-2 + dx);
                 c.setTranslationX(2 - dx);
-                g1.setTranslationX(-6 - rnd.nextInt(8));
-                g2.setTranslationX(6 + rnd.nextInt(8));
+                g1.setTranslationX(-8 - rnd.nextInt(10));
+                g2.setTranslationX(8 + rnd.nextInt(10));
                 w.setTranslationY(dy);
-                w.setAlpha(0.72f + rnd.nextFloat() * 0.28f);
-                float sc = rnd.nextInt(5) == 0 ? 1.05f : 1f;
+                w.setAlpha(0.68f + rnd.nextFloat() * 0.32f);
+                float sc = rnd.nextInt(4) == 0 ? 1.07f : 1f;
                 setScaleX(sc);
                 setScaleY(sc);
                 scan.setAlpha(0.35f + rnd.nextFloat() * 0.65f);
-                if (tickN % 3 == 0) {
-                    String bad = corrupt(base, 1 + rnd.nextInt(3));
+                if (tickN % 2 == 0) {
+                    String bad = rnd.nextBoolean() ? corruptLine(base) : corrupt(base, 1 + rnd.nextInt(4));
                     w.setText(bad);
                     r.setText(bad);
                     c.setText(bad);
-                    g1.setText(corrupt(base, 2));
+                    g1.setText(corruptLine(base));
                     g2.setText(corrupt(base, 2));
                 } else {
                     w.setText(base);
@@ -285,11 +301,11 @@ public class OverlayService extends Service {
                 if (tickN % 4 == 0) {
                     GradientDrawable bg = new GradientDrawable();
                     bg.setCornerRadius(dp(18));
-                    bg.setColor(tickN % 8 == 0 ? 0xF2_20_03_03 : 0xF2_12_0A_0A);
-                    bg.setStroke(dp(1), 0xFFFF2D55);
+                    bg.setColor(tickN % 8 == 0 ? 0xF2_28_02_06 : 0xF2_10_04_06);
+                    bg.setStroke(dp(1), stroke());
                     w.setBackground(bg);
                 }
-                h.postDelayed(this, 45);
+                h.postDelayed(this, 40);
             }
         };
 
@@ -299,10 +315,10 @@ public class OverlayService extends Service {
             LinearLayout col = new LinearLayout(ctx);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(dp(16), dp(12), dp(16), dp(12));
-            g1 = mkText(0x88FF2D55, 15);
-            g2 = mkText(0x8800E5FF, 15);
-            r = mkText(0xFFFF2D55, 15);
-            c = mkText(0xFF00E5FF, 15);
+            g1 = mkText(0x88FFFFFF, 15);
+            g2 = mkText(0x88FFFFFF, 15);
+            r = mkText(0xFFFFFFFF, 15);
+            c = mkText(0xFFFFFFFF, 15);
             w = mkText(0xFFFFFFFF, 15);
             FrameLayout stack = new FrameLayout(ctx);
             stack.addView(g1);
@@ -351,6 +367,12 @@ public class OverlayService extends Service {
             return t;
         }
 
+        private int stroke() {
+            if ("angry".equals(mood) || "error".equals(mood)) return 0xFFFF1744;
+            if ("annoyed".equals(mood)) return 0xFFFFB020;
+            return 0x33FFFFFF;
+        }
+
         private String corrupt(String s, int n) {
             if (s == null || s.isEmpty()) return "";
             StringBuilder b = new StringBuilder(s);
@@ -360,7 +382,19 @@ public class OverlayService extends Service {
             return b.toString();
         }
 
-        void setMood(String mood, String text) {
+        private String corruptLine(String s) {
+            if (s == null || s.isEmpty()) return "";
+            StringBuilder b = new StringBuilder(s);
+            int from = rnd.nextInt(b.length());
+            int to = Math.min(b.length(), from + 2 + rnd.nextInt(6));
+            for (int i = from; i < to; i++) {
+                b.setCharAt(i, NOISE.charAt(rnd.nextInt(NOISE.length())));
+            }
+            return b.toString();
+        }
+
+        void setMood(String m, String text) {
+            mood = m == null ? "calm" : m;
             base = text == null ? "" : text;
             tickN = 0;
             r.setText(base);
@@ -368,28 +402,39 @@ public class OverlayService extends Service {
             w.setText(base);
             g1.setText(base);
             g2.setText(base);
+            if ("angry".equals(mood) || "error".equals(mood)) {
+                r.setTextColor(0xFFFF1744);
+                c.setTextColor(0xFF00E5FF);
+                g1.setTextColor(0x66FF1744);
+                g2.setTextColor(0x6600E5FF);
+                w.setTextColor(0xFFFFFFFF);
+            } else if ("annoyed".equals(mood)) {
+                r.setTextColor(0xFFFFB020);
+                c.setTextColor(0xFF40E0FF);
+                g1.setTextColor(0x55FFB020);
+                g2.setTextColor(0x5540E0FF);
+                w.setTextColor(0xFFFFF3E0);
+            } else {
+                r.setTextColor(0x55FFFFFF);
+                c.setTextColor(0x5580D8FF);
+                g1.setTextColor(0x33FFFFFF);
+                g2.setTextColor(0x3380D8FF);
+                w.setTextColor(0xFFFFFFFF);
+            }
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(18));
             int bg;
-            int stroke;
-            if ("angry".equals(mood) || "error".equals(mood)) {
-                bg = 0xF2_12_0A_0A;
-                stroke = 0xFFFF2D55;
-            } else if ("annoyed".equals(mood)) {
-                bg = 0xF0_1A_14_10;
-                stroke = 0xFFFF9F1C;
-            } else {
-                bg = 0xF0_11_11_14;
-                stroke = 0x33FFFFFF;
-            }
+            if ("angry".equals(mood) || "error".equals(mood)) bg = 0xF2_12_0A_0A;
+            else if ("annoyed".equals(mood)) bg = 0xF0_1A_14_10;
+            else bg = 0xF0_0E_11_16;
             g.setColor(bg);
-            g.setStroke(dp(1), stroke);
+            g.setStroke(dp(1), stroke());
             w.setBackground(g);
             scan.setAlpha(0f);
         }
 
         void glitch() {
-            until = System.currentTimeMillis() + 2000;
+            until = System.currentTimeMillis() + 2200;
             h.removeCallbacks(tick);
             h.post(tick);
         }
@@ -424,34 +469,34 @@ public class OverlayService extends Service {
 
         void kick() {
             bandY = -120;
-            flash = 0.16f;
+            flash = 0.18f;
             invalidate();
         }
 
         @Override protected void onDraw(Canvas canvas) {
             int H = getHeight();
             int W = getWidth();
-            p.setColor(0x14FFFFFF);
+            p.setColor(0x18FFFFFF);
             for (int y = 0; y < H; y += 3) {
                 canvas.drawLine(0, y, W, y, p);
             }
-            bandY += 30;
+            bandY += 34;
             if (bandY > H + 160) bandY = -160;
-            p.setColor(0x1A_AA_FF_EE);
-            canvas.drawRect(0, bandY, W, bandY + 80, p);
-            p.setColor(0x22FFFFFF);
-            for (int i = 0; i < 7; i++) {
+            p.setColor(0x22_FF_20_40);
+            canvas.drawRect(0, bandY, W, bandY + 70, p);
+            p.setColor(0x28FFFFFF);
+            for (int i = 0; i < 9; i++) {
                 int x = rnd.nextInt(Math.max(1, W - 60));
                 int y = rnd.nextInt(Math.max(1, H - 12));
-                canvas.drawRect(x, y, x + 12 + rnd.nextInt(70), y + 2 + rnd.nextInt(6), p);
+                canvas.drawRect(x, y, x + 12 + rnd.nextInt(80), y + 2 + rnd.nextInt(7), p);
             }
             if (flash > 0.006f) {
                 int a = (int) (flash * 255);
                 p.setColor((a << 24) | 0xFFFFFF);
                 canvas.drawRect(0, 0, W, H, p);
-                flash *= 0.7f;
+                flash *= 0.66f;
             }
-            postInvalidateDelayed(50);
+            postInvalidateDelayed(45);
         }
     }
 
@@ -460,9 +505,11 @@ public class OverlayService extends Service {
         private final TextView body;
         private final TextView shadow;
         private final TextView foot;
+        private final TextView count;
         private final Fx fx;
         private final Handler h = new Handler(Looper.getMainLooper());
         private int shown = 0;
+        private int cd = 3;
         private String src = "";
         private final Random rnd = new Random();
 
@@ -470,44 +517,64 @@ public class OverlayService extends Service {
             @Override public void run() {
                 if (shown >= src.length()) {
                     h.removeCallbacks(typer);
-                    h.postDelayed(corrupter, 900);
+                    h.postDelayed(corrupter, 800);
                     return;
                 }
                 shown = Math.min(src.length(), shown + 3);
                 String s = src.substring(0, shown);
                 body.setText(s);
                 shadow.setText(s);
-                h.postDelayed(this, 11);
+                h.postDelayed(this, 10);
             }
         };
 
         private final Runnable corrupter = new Runnable() {
             @Override public void run() {
                 if (getVisibility() != VISIBLE) return;
-                StringBuilder b = new StringBuilder(src);
-                int n = 2 + rnd.nextInt(6);
-                for (int i = 0; i < n; i++) {
-                    b.setCharAt(rnd.nextInt(b.length()), NOISE.charAt(rnd.nextInt(NOISE.length())));
-                }
-                String s = b.toString();
+                String s = rnd.nextBoolean() ? corruptLines(src) : corruptChars(src, 2 + rnd.nextInt(8));
                 body.setText(s);
                 shadow.setText(s);
-                h.postDelayed(this, 110);
+                if (rnd.nextInt(6) == 0) fx.kick();
+                h.postDelayed(this, 100);
+            }
+        };
+
+        private final Runnable countdown = new Runnable() {
+            @Override public void run() {
+                if (getVisibility() != VISIBLE) return;
+                if (cd > 0) {
+                    count.setVisibility(View.VISIBLE);
+                    count.setText(String.valueOf(cd));
+                    count.setScaleX(1.8f);
+                    count.setScaleY(1.8f);
+                    count.setAlpha(1f);
+                    count.animate().scaleX(1f).scaleY(1f).setDuration(520).start();
+                    beep();
+                    fx.kick();
+                    cd--;
+                    h.postDelayed(this, 880);
+                } else {
+                    count.setText("LOCK");
+                    count.setTextSize(30);
+                    beep();
+                    lockNow();
+                }
             }
         };
 
         private final Runnable shake = new Runnable() {
             @Override public void run() {
                 if (getVisibility() != VISIBLE) return;
-                head.setTranslationX(rnd.nextInt(17) - 8);
-                head.setTranslationY(rnd.nextInt(5) - 2);
-                head.setTextColor(rnd.nextInt(4) == 0 ? 0xFFFFFFFF : 0xFFFF2D55);
-                body.setTranslationX(rnd.nextInt(5) - 2);
+                head.setTranslationX(rnd.nextInt(19) - 9);
+                head.setTranslationY(rnd.nextInt(7) - 3);
+                head.setTextColor(rnd.nextInt(4) == 0 ? 0xFFFFFFFF : 0xFFFF1744);
+                body.setTranslationX(rnd.nextInt(7) - 3);
                 shadow.setTranslationX(body.getTranslationX() - 2);
                 shadow.setTranslationY(body.getTranslationY() + 1);
-                foot.setAlpha(rnd.nextBoolean() ? 1f : 0.15f);
-                if (rnd.nextInt(12) == 0) fx.kick();
-                h.postDelayed(this, 70);
+                foot.setAlpha(rnd.nextBoolean() ? 1f : 0.1f);
+                setTranslationX(rnd.nextInt(13) - 6);
+                setTranslationY(rnd.nextInt(9) - 4);
+                h.postDelayed(this, 60);
             }
         };
 
@@ -520,10 +587,10 @@ public class OverlayService extends Service {
             col.setPadding(dp(18), dp(30), dp(18), dp(18));
             head = new TextView(ctx);
             head.setText("FATAL EXCEPTION");
-            head.setTextColor(0xFFFF2D55);
+            head.setTextColor(0xFFFF1744);
             head.setTextSize(23);
             head.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            head.setShadowLayer(dp(9), 0, 0, 0xCCFF2D55);
+            head.setShadowLayer(dp(10), 0, 0, 0xCCFF1744);
             FrameLayout bodyBox = new FrameLayout(ctx);
             shadow = new TextView(ctx);
             shadow.setTextColor(0x8800E5FF);
@@ -541,36 +608,91 @@ public class OverlayService extends Service {
             foot.setText("轻触任意位置关闭");
             foot.setTextColor(0x66FFFFFF);
             foot.setTextSize(11);
+            count = new TextView(ctx);
+            count.setTextSize(88);
+            count.setTextColor(0xFFFF1744);
+            count.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            count.setShadowLayer(dp(16), 0, 0, 0xFFFF1744);
+            count.setGravity(Gravity.CENTER);
+            count.setVisibility(View.GONE);
             col.addView(head);
             col.addView(bodyBox);
             col.addView(foot);
             addView(col, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
+            addView(count, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
             fx = new Fx(ctx);
             addView(fx, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
-            fx.setClickable(false);
             setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { ui.post(hideFull); }
             });
         }
 
-        void show(String text, long ms) {
+        private String corruptChars(String s, int n) {
+            StringBuilder b = new StringBuilder(s);
+            for (int i = 0; i < n; i++) {
+                b.setCharAt(rnd.nextInt(b.length()), NOISE.charAt(rnd.nextInt(NOISE.length())));
+            }
+            return b.toString();
+        }
+
+        private String corruptLines(String s) {
+            String[] ls = s.split("\n");
+            int idx = rnd.nextInt(ls.length);
+            StringBuilder b = new StringBuilder(ls[idx]);
+            for (int i = 0; i < b.length(); i++) {
+                if (rnd.nextInt(3) == 0) b.setCharAt(i, NOISE.charAt(rnd.nextInt(NOISE.length())));
+            }
+            ls[idx] = b.toString();
+            StringBuilder out = new StringBuilder();
+            for (int i = 0; i < ls.length; i++) {
+                out.append(ls[i]);
+                if (i < ls.length - 1) out.append("\n");
+            }
+            return out.toString();
+        }
+
+        private void lockNow() {
+            try {
+                android.app.admin.DevicePolicyManager dpm =
+                        (android.app.admin.DevicePolicyManager) getSystemService(DEVICE_POLICY_SERVICE);
+                android.content.ComponentName cn =
+                        new android.content.ComponentName(OverlayService.this, Admin.class);
+                if (dpm != null && dpm.isAdminActive(cn)) {
+                    dpm.lockNow();
+                    Log.i(TAG, "locked");
+                } else {
+                    Log.w(TAG, "admin not active");
+                }
+            } catch (Throwable e) {
+                Log.e(TAG, "lock failed", e);
+            }
+        }
+
+        void show(String text, long ms, boolean lock) {
             src = text == null || text.isEmpty() ? defaultTrace() : text;
             shown = 0;
+            cd = 3;
+            count.setTextSize(88);
+            count.setVisibility(View.GONE);
             body.setText("");
             shadow.setText("");
             h.removeCallbacks(typer);
             h.removeCallbacks(corrupter);
             h.removeCallbacks(shake);
+            h.removeCallbacks(countdown);
             h.post(typer);
             h.post(shake);
             fx.kick();
             setVisibility(View.VISIBLE);
             setAlpha(0f);
             animate().alpha(1f).setDuration(140).start();
+            if (lock) h.postDelayed(countdown, 1500);
         }
 
         private String defaultTrace() {
@@ -649,18 +771,20 @@ public class OverlayService extends Service {
                 String text = "";
                 String mood = "calm";
                 long ms = 4000;
+                boolean lock = false;
                 try {
                     JSONObject o = new JSONObject(body.isEmpty() ? "{}" : body);
                     text = o.optString("text", "");
                     mood = o.optString("mood", "calm");
                     ms = o.optLong("ms", 4000);
+                    lock = o.optBoolean("lock", false);
                 } catch (Throwable e) {
                     Log.e(TAG, "bad json", e);
                 }
-                if (!text.isEmpty()) show(text, mood, ms);
+                if (!text.isEmpty()) show(text, mood, ms, lock);
                 out = "{\"ok\":true}";
             } else if (path.startsWith("/error")) {
-                show("", "error", 12000);
+                show("", "error", 12000, true);
                 out = "{\"ok\":true}";
             } else if (path.startsWith("/hide")) {
                 ui.post(hideCard);
