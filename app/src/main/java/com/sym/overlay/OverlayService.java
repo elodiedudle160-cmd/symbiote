@@ -431,6 +431,7 @@ public class OverlayService extends Service {
     private int reqX = -999, reqY = -999, reqSize = 0, reqSpeed = 0;
     private java.util.ArrayList<String> reqScript = null;
     private boolean reqHold = false;
+    private int refuseN = 0;
     private org.json.JSONObject reqStyle = null;
 
     private void show(final String text, final String mood, final long ms, final boolean lock) {
@@ -831,7 +832,6 @@ public class OverlayService extends Service {
                 private int startY, startX, downY, downX2;
                 private boolean moved, longFired;
                 private long lastTap;
-                private int refuseN;
                 private final Runnable press = new Runnable() {
                     @Override public void run() { longFired = true; ackSeen(); }
                 };
