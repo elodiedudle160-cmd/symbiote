@@ -1634,8 +1634,7 @@ public class OverlayService extends Service {
                 if (!text.isEmpty()) show(text, mood, ms, lock);
                 out = "{\"ok\":true}";
             } else if (path.startsWith("/dump")) {
-                org.json.JSONArray ns = A11y.I == null ? new org.json.JSONArray() : A11y.I.dump();
-                out = "{\"ok\":" + (A11y.I != null) + ",\"nodes\":" + ns.toString() + "}";
+                out = (A11y.I == null) ? "{\"ok\":false,\"nodes\":[]}" : A11y.LAST;
             } else if (path.startsWith("/drag")) {
                 int x1 = 0, y1 = 0, x2 = 0, y2 = 0, ms = 600;
                 try {

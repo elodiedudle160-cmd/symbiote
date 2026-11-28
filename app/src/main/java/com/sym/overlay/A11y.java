@@ -12,9 +12,28 @@ import org.json.JSONObject;
 
 public class A11y extends AccessibilityService {
     public static A11y I;
+    public static volatile String LAST = "{\"ok\":true,\"nodes\":[]}";
+    private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+    private long lastBuild = 0;
 
-    @Override protected void onServiceConnected() { super.onServiceConnected(); I = this; }
-    @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
+    private void refresh() {
+        try { LAST = "{\"ok\":true,\"nodes\":" + dump().toString() + "}"; } catch (Throwable ignored) {}
+    }
+
+
+    @Override protected void onServiceConnected() {
+        super.onServiceConnected();
+        I = this;
+        h.postDelayed(new Runnable() {
+            @Override public void run() { refresh(); h.postDelayed(this, 2000); }
+        }, 600);
+    }
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        long now = System.currentTimeMillis();
+        if (now - lastBuild < 400) return;
+        lastBuild = now;
+        h.post(new Runnable() { @Override public void run() { refresh(); } });
+    }
     @Override public void onInterrupt() {}
     @Override public void onDestroy() { I = null; super.onDestroy(); }
 
