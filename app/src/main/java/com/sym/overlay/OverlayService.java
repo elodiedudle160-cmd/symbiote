@@ -304,6 +304,17 @@ public class OverlayService extends Service {
                 lpInput.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                         | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE;
             }
+            try {
+                if (card != null && card.getVisibility() == View.VISIBLE) {
+                    int sh = getResources().getDisplayMetrics().heightPixels;
+                    int ch = card.getHeight() > 0 ? card.getHeight() : dp(120);
+                    int limit = sh - dp(360);
+                    if (lpCard.y + ch > limit) {
+                        lpCard.y = Math.max(dp(8), limit - ch - dp(8));
+                        wm.updateViewLayout(card, lpCard);
+                    }
+                }
+            } catch (Throwable ignored) {}
             try { wm.addView(inBox, lpInput); } catch (Throwable ignored) {}
             inEdit.requestFocus();
             android.view.inputmethod.InputMethodManager imm =
@@ -820,6 +831,7 @@ public class OverlayService extends Service {
                 private int startY, startX, downY, downX2;
                 private boolean moved, longFired;
                 private long lastTap;
+                private int refuseN;
                 private final Runnable press = new Runnable() {
                     @Override public void run() { longFired = true; ackSeen(); }
                 };
@@ -851,7 +863,8 @@ public class OverlayService extends Service {
                             long now = System.currentTimeMillis();
                             if (now - lastTap < 320) {
                                 lastTap = 0;
-                                if (lt != null && lt.hold) lt.refuse(); else ui.post(hideCard);
+                                if (lt != null && lt.hold && refuseN < 2) { refuseN++; lt.refuse(); }
+                                else ui.post(hideCard);
                             } else {
                                 lastTap = now;
                                 showInput();
@@ -942,6 +955,7 @@ public class OverlayService extends Service {
                 lt.setVisibility(View.VISIBLE);
                 int dsz = reqSize > 0 ? reqSize : (("angry".equals(mood) || "error".equals(mood)) ? 19 : 15);
                 lt.onLayout = null;
+                refuseN = 0;
                 lt.start(reqScript, reqStyle, base, reqHold);
             }
         }
