@@ -222,14 +222,20 @@ public class OverlayService extends Service {
         }
     }
 
+    private static final String NOISE = "█▓▒░#%&@/\\|_-=+*<>?$!";
+
     private class GlitchCard extends FrameLayout {
         private final TextView r;
         private final TextView c;
         private final TextView w;
+        private final TextView g1;
+        private final TextView g2;
         private final Scanlines scan;
         private final Random rnd = new Random();
         private final Handler h = new Handler(Looper.getMainLooper());
         private long until = 0;
+        private String base = "";
+        private int tickN = 0;
 
         private final Runnable tick = new Runnable() {
             @Override public void run() {
@@ -237,23 +243,53 @@ public class OverlayService extends Service {
                 if (System.currentTimeMillis() > until) {
                     r.setTranslationX(0);
                     c.setTranslationX(0);
+                    g1.setTranslationX(0);
+                    g2.setTranslationX(0);
                     w.setTranslationY(0);
-                    w.setTranslationX(0);
-                    w.setScaleX(1f);
                     w.setAlpha(1f);
+                    setScaleX(1f);
+                    setScaleY(1f);
+                    w.setText(base);
+                    r.setText(base);
+                    c.setText(base);
+                    g1.setText(base);
+                    g2.setText(base);
                     scan.setAlpha(0f);
                     return;
                 }
-                int dx = rnd.nextInt(15) - 7;
+                tickN++;
+                int dx = rnd.nextInt(13) - 6;
                 int dy = rnd.nextInt(9) - 4;
-                r.setTranslationX(-5 + dx);
-                c.setTranslationX(5 - dx);
+                r.setTranslationX(-2 + dx);
+                c.setTranslationX(2 - dx);
+                g1.setTranslationX(-6 - rnd.nextInt(8));
+                g2.setTranslationX(6 + rnd.nextInt(8));
                 w.setTranslationY(dy);
-                w.setTranslationX(dx / 2);
-                w.setAlpha(0.55f + rnd.nextFloat() * 0.45f);
-                w.setScaleX(0.985f + rnd.nextFloat() * 0.03f);
-                scan.setAlpha(0.6f + rnd.nextFloat() * 0.4f);
-                h.postDelayed(this, 55);
+                w.setAlpha(0.72f + rnd.nextFloat() * 0.28f);
+                float sc = rnd.nextInt(5) == 0 ? 1.05f : 1f;
+                setScaleX(sc);
+                setScaleY(sc);
+                scan.setAlpha(0.35f + rnd.nextFloat() * 0.65f);
+                if (tickN % 3 == 0) {
+                    String bad = corrupt(base, 1 + rnd.nextInt(3));
+                    w.setText(bad);
+                    r.setText(bad);
+                    c.setText(bad);
+                    g1.setText(corrupt(base, 2));
+                    g2.setText(corrupt(base, 2));
+                } else {
+                    w.setText(base);
+                    r.setText(base);
+                    c.setText(base);
+                }
+                if (tickN % 4 == 0) {
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setCornerRadius(dp(18));
+                    bg.setColor(tickN % 8 == 0 ? 0xF2_20_03_03 : 0xF2_12_0A_0A);
+                    bg.setStroke(dp(1), 0xFFFF2D55);
+                    w.setBackground(bg);
+                }
+                h.postDelayed(this, 45);
             }
         };
 
@@ -263,10 +299,14 @@ public class OverlayService extends Service {
             LinearLayout col = new LinearLayout(ctx);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setPadding(dp(16), dp(12), dp(16), dp(12));
+            g1 = mkText(0x88FF2D55, 15);
+            g2 = mkText(0x8800E5FF, 15);
             r = mkText(0xFFFF2D55, 15);
             c = mkText(0xFF00E5FF, 15);
             w = mkText(0xFFFFFFFF, 15);
             FrameLayout stack = new FrameLayout(ctx);
+            stack.addView(g1);
+            stack.addView(g2);
             stack.addView(c);
             stack.addView(r);
             stack.addView(w);
@@ -311,10 +351,23 @@ public class OverlayService extends Service {
             return t;
         }
 
+        private String corrupt(String s, int n) {
+            if (s == null || s.isEmpty()) return "";
+            StringBuilder b = new StringBuilder(s);
+            for (int i = 0; i < n; i++) {
+                b.setCharAt(rnd.nextInt(b.length()), NOISE.charAt(rnd.nextInt(NOISE.length())));
+            }
+            return b.toString();
+        }
+
         void setMood(String mood, String text) {
-            r.setText(text);
-            c.setText(text);
-            w.setText(text);
+            base = text == null ? "" : text;
+            tickN = 0;
+            r.setText(base);
+            c.setText(base);
+            w.setText(base);
+            g1.setText(base);
+            g2.setText(base);
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(18));
             int bg;
@@ -336,7 +389,7 @@ public class OverlayService extends Service {
         }
 
         void glitch() {
-            until = System.currentTimeMillis() + 2200;
+            until = System.currentTimeMillis() + 2000;
             h.removeCallbacks(tick);
             h.post(tick);
         }
@@ -358,9 +411,56 @@ public class OverlayService extends Service {
         }
     }
 
+    private class Fx extends View {
+        private final Paint p = new Paint();
+        private final Random rnd = new Random();
+        private int bandY = 0;
+        private float flash = 0f;
+
+        Fx(Context c) {
+            super(c);
+            p.setAntiAlias(true);
+        }
+
+        void kick() {
+            bandY = -120;
+            flash = 0.16f;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            int H = getHeight();
+            int W = getWidth();
+            p.setColor(0x14FFFFFF);
+            for (int y = 0; y < H; y += 3) {
+                canvas.drawLine(0, y, W, y, p);
+            }
+            bandY += 30;
+            if (bandY > H + 160) bandY = -160;
+            p.setColor(0x1A_AA_FF_EE);
+            canvas.drawRect(0, bandY, W, bandY + 80, p);
+            p.setColor(0x22FFFFFF);
+            for (int i = 0; i < 7; i++) {
+                int x = rnd.nextInt(Math.max(1, W - 60));
+                int y = rnd.nextInt(Math.max(1, H - 12));
+                canvas.drawRect(x, y, x + 12 + rnd.nextInt(70), y + 2 + rnd.nextInt(6), p);
+            }
+            if (flash > 0.006f) {
+                int a = (int) (flash * 255);
+                p.setColor((a << 24) | 0xFFFFFF);
+                canvas.drawRect(0, 0, W, H, p);
+                flash *= 0.7f;
+            }
+            postInvalidateDelayed(50);
+        }
+    }
+
     private class ErrorScreen extends FrameLayout {
         private final TextView head;
         private final TextView body;
+        private final TextView shadow;
+        private final TextView foot;
+        private final Fx fx;
         private final Handler h = new Handler(Looper.getMainLooper());
         private int shown = 0;
         private String src = "";
@@ -368,26 +468,45 @@ public class OverlayService extends Service {
 
         private final Runnable typer = new Runnable() {
             @Override public void run() {
-                if (shown >= src.length()) return;
-                shown = Math.min(src.length(), shown + 3);
-                String t = src.substring(0, shown);
-                if (rnd.nextInt(4) == 0) {
-                    t = t + "█";
+                if (shown >= src.length()) {
+                    h.removeCallbacks(typer);
+                    h.postDelayed(corrupter, 900);
+                    return;
                 }
-                body.setText(t);
-                h.postDelayed(this, 12);
+                shown = Math.min(src.length(), shown + 3);
+                String s = src.substring(0, shown);
+                body.setText(s);
+                shadow.setText(s);
+                h.postDelayed(this, 11);
+            }
+        };
+
+        private final Runnable corrupter = new Runnable() {
+            @Override public void run() {
+                if (getVisibility() != VISIBLE) return;
+                StringBuilder b = new StringBuilder(src);
+                int n = 2 + rnd.nextInt(6);
+                for (int i = 0; i < n; i++) {
+                    b.setCharAt(rnd.nextInt(b.length()), NOISE.charAt(rnd.nextInt(NOISE.length())));
+                }
+                String s = b.toString();
+                body.setText(s);
+                shadow.setText(s);
+                h.postDelayed(this, 110);
             }
         };
 
         private final Runnable shake = new Runnable() {
             @Override public void run() {
-                head.setTranslationX(rnd.nextInt(19) - 9);
-                head.setAlpha(0.55f + rnd.nextFloat() * 0.45f);
-                if (rnd.nextInt(4) == 0) {
-                    setBackgroundColor(0xF2_3A_05_08);
-                } else {
-                    setBackgroundColor(0xF2_05_05_08);
-                }
+                if (getVisibility() != VISIBLE) return;
+                head.setTranslationX(rnd.nextInt(17) - 8);
+                head.setTranslationY(rnd.nextInt(5) - 2);
+                head.setTextColor(rnd.nextInt(4) == 0 ? 0xFFFFFFFF : 0xFFFF2D55);
+                body.setTranslationX(rnd.nextInt(5) - 2);
+                shadow.setTranslationX(body.getTranslationX() - 2);
+                shadow.setTranslationY(body.getTranslationY() + 1);
+                foot.setAlpha(rnd.nextBoolean() ? 1f : 0.15f);
+                if (rnd.nextInt(12) == 0) fx.kick();
                 h.postDelayed(this, 70);
             }
         };
@@ -404,24 +523,35 @@ public class OverlayService extends Service {
             head.setTextColor(0xFFFF2D55);
             head.setTextSize(23);
             head.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
-            head.setShadowLayer(dp(8), 0, 0, 0xCCFF2D55);
+            head.setShadowLayer(dp(9), 0, 0, 0xCCFF2D55);
+            FrameLayout bodyBox = new FrameLayout(ctx);
+            shadow = new TextView(ctx);
+            shadow.setTextColor(0x8800E5FF);
+            shadow.setTextSize(12);
+            shadow.setTypeface(Typeface.MONOSPACE);
+            shadow.setLineSpacing(dp(3), 1f);
             body = new TextView(ctx);
             body.setTextColor(0xFF7CFFB2);
             body.setTextSize(12);
             body.setTypeface(Typeface.MONOSPACE);
             body.setLineSpacing(dp(3), 1f);
-            body.setPadding(0, dp(16), 0, 0);
-            TextView foot = new TextView(ctx);
+            bodyBox.addView(shadow);
+            bodyBox.addView(body);
+            foot = new TextView(ctx);
             foot.setText("轻触任意位置关闭");
             foot.setTextColor(0x66FFFFFF);
             foot.setTextSize(11);
-            foot.setPadding(0, dp(20), 0, 0);
             col.addView(head);
-            col.addView(body);
+            col.addView(bodyBox);
             col.addView(foot);
             addView(col, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
+            fx = new Fx(ctx);
+            addView(fx, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+            fx.setClickable(false);
             setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { ui.post(hideFull); }
             });
@@ -431,13 +561,16 @@ public class OverlayService extends Service {
             src = text == null || text.isEmpty() ? defaultTrace() : text;
             shown = 0;
             body.setText("");
+            shadow.setText("");
             h.removeCallbacks(typer);
-            h.post(typer);
+            h.removeCallbacks(corrupter);
             h.removeCallbacks(shake);
+            h.post(typer);
             h.post(shake);
+            fx.kick();
             setVisibility(View.VISIBLE);
             setAlpha(0f);
-            animate().alpha(1f).setDuration(160).start();
+            animate().alpha(1f).setDuration(140).start();
         }
 
         private String defaultTrace() {
