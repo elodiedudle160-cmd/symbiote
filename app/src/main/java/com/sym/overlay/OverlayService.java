@@ -10,6 +10,8 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.drawable.GradientDrawable;
 import android.text.SpannableString;
 import android.text.Spanned;
@@ -334,6 +336,89 @@ public class OverlayService extends Service {
 
     private static final String NOISE = "█▓▒░#%&@/\\|_-=+*<>?$!";
 
+    private class LiveText extends View {
+        private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private String txt = "";
+        private int cA = 0xFF1240A8, cB = 0xFF9BE7FF, style = 0, speedMs = 60;
+        private float amp = 2f;
+        private long t0 = 0;
+        private boolean live = false;
+
+        LiveText(Context c) {
+            super(c);
+            pt.setSubpixelText(true);
+            pt.setTextSize(dp(15));
+        }
+
+        void start(String s, String mood, int sizeDp, int speed) {
+            txt = s == null ? "" : s;
+            t0 = System.currentTimeMillis();
+            if ("angry".equals(mood) || "error".equals(mood)) { style = 2; amp = 3.6f; cA = 0xFF0A1A4A; cB = 0xFF3F7BFF; }
+            else if ("annoyed".equals(mood)) { style = 1; amp = 2.6f; cA = 0xFF0F2C6E; cB = 0xFFA8E4FF; }
+            else { style = 0; amp = 2.0f; cA = 0xFF1240A8; cB = 0xFF9BE7FF; }
+            speedMs = speed > 0 ? speed : (style == 2 ? 40 : 60);
+            pt.setTextSize(dp(sizeDp));
+            pt.setFakeBoldText(style == 2);
+            pt.setShadowLayer(dp(style == 2 ? 9 : 5), 0, dp(1), 0xCC00122B);
+            live = true;
+            requestLayout();
+            invalidate();
+            postInvalidateOnAnimation();
+        }
+
+        private int lerp(int a, int b, float f) {
+            int rr = (int) (((a >> 16) & 0xFF) + ((((b >> 16) & 0xFF) - ((a >> 16) & 0xFF)) * f));
+            int gg = (int) (((a >> 8) & 0xFF) + ((((b >> 8) & 0xFF) - ((a >> 8) & 0xFF)) * f));
+            int bb = (int) ((a & 0xFF) + (((b & 0xFF) - (a & 0xFF)) * f));
+            return 0xFF000000 | (rr << 16) | (gg << 8) | bb;
+        }
+
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            float sum = 0;
+            for (int i = 0; i < txt.length(); i++) sum += pt.measureText(txt, i, i + 1);
+            int wd = (int) (sum + dp(26));
+            int ht = (int) (pt.getTextSize() * 1.9f + dp(16));
+            int maxW = MeasureSpec.getSize(wSpec);
+            if (maxW > 0 && wd > maxW) wd = maxW;
+            setMeasuredDimension(wd, ht);
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            super.onDraw(cv);
+            if (!live || txt.isEmpty()) return;
+            long el = System.currentTimeMillis() - t0;
+            int n = txt.length();
+            float by = pt.getTextSize();
+            float x = dp(10);
+            float limit = getWidth() - dp(12);
+            for (int i = 0; i < n; i++) {
+                String ch = txt.substring(i, i + 1);
+                float cw = pt.measureText(ch);
+                if (x + cw > limit) { x = dp(10); by += pt.getTextSize() * 1.35f; }
+                float k = (el - i * (float) speedMs) / (style == 2 ? 150f : 230f);
+                if (k < 0f) k = 0f;
+                if (k > 1f) k = 1f;
+                if (k <= 0f) { x += cw; continue; }
+                float e = (float) (1 - Math.pow(1 - k, 3));
+                float ph = i * 1.9f;
+                float tt = el / 1000f;
+                float wx = (float) Math.sin(tt * (style == 2 ? 7.5f : 2.3f) + ph) * amp * e;
+                float wy = (float) Math.cos(tt * (style == 2 ? 6.2f : 1.9f) + ph * 1.4f) * amp * 0.65f * e;
+                float rot = (float) Math.sin(tt * (style == 2 ? 5.5f : 1.6f) + ph) * (style == 2 ? 3.4f : 1.3f) * e;
+                float entY = (1f - e) * (style == 2 ? dp(-22) : dp(16));
+                pt.setColor(lerp(cA, cB, n > 1 ? (float) i / (n - 1) : 0f));
+                pt.setAlpha((int) (255 * Math.min(1f, k * 1.7f)));
+                cv.save();
+                cv.translate(x + dp(Math.round(wx)) + dp(Math.round(wy)), by + entY);
+                cv.rotate(rot);
+                cv.drawText(ch, 0, 0, pt);
+                cv.restore();
+                x += cw;
+            }
+            if (getVisibility() == VISIBLE) postInvalidateOnAnimation();
+        }
+    }
+
     private class GlitchCard extends FrameLayout {
         private final TextView r;
         private final TextView c;
@@ -346,6 +431,7 @@ public class OverlayService extends Service {
         private long until = 0;
         private String base = "";
         private String mood = "calm";
+        private LiveText lt;
         private int tickN = 0;
 
         private final Runnable tick = new Runnable() {
@@ -421,6 +507,9 @@ public class OverlayService extends Service {
             stack.addView(c);
             stack.addView(r);
             stack.addView(w);
+            lt = new LiveText(ctx);
+            stack.addView(lt);
+            lt.setVisibility(View.GONE);
             scan = new Scanlines(ctx);
             stack.addView(scan, new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
@@ -528,17 +617,12 @@ public class OverlayService extends Service {
             w.setBackground(null);
             scan.setAlpha(0f);
             ghosts(false);
-            w.setShadowLayer(dp(6), 0, dp(1), 0xCC000814);
-            if ("angry".equals(mood) || "error".equals(mood)) {
-                colA = 0xFF0A1030; colB = 0xFF6F8BFF; spd = 40;
-                w.setTextSize(reqSize > 0 ? reqSize : 19);
-                w.setShadowLayer(dp(10), 0, 0, 0x99000A2E);
-            } else if ("annoyed".equals(mood)) {
-                colA = 0xFF1B2A66; colB = 0xFFB0E0FF; spd = 55;
-            } else {
-                colA = 0xFF1E3A8A; colB = 0xFF9BE7FF; spd = 60;
+            w.setVisibility(View.GONE);
+            if (lt != null) {
+                lt.setVisibility(View.VISIBLE);
+                int dsz = reqSize > 0 ? reqSize : (("angry".equals(mood) || "error".equals(mood)) ? 19 : 15);
+                lt.start(base, mood, dsz, reqSpeed);
             }
-            typewrite(base);
         }
 
         private Runnable tw;
