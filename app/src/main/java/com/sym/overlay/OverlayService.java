@@ -135,6 +135,7 @@ public class OverlayService extends Service {
         buildFull();
         buildDialog();
         buildStorm();
+        try { buildInput(); } catch (Throwable ignored) {}
         Thread t = new Thread(new Runnable() {
             @Override public void run() { serve(); }
         }, "card-server");
@@ -184,6 +185,9 @@ public class OverlayService extends Service {
 
     private LinearLayout inBox;
     private android.widget.EditText inEdit;
+    private boolean inputOpen = false;
+    private int imeH = 0;
+    private int lastImeH = 0;
     private WindowManager.LayoutParams lpInput;
     private boolean voiceOn = true;
 
@@ -225,101 +229,191 @@ public class OverlayService extends Service {
     }
 
     private void hideInput() {
+        inputOpen = false;
+        ui.removeCallbacks(imeProbe);
+        try {
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null && inEdit != null) imm.hideSoftInputFromWindow(inEdit.getWindowToken(), 0);
+        } catch (Throwable ignored) {}
         if (inBox == null) return;
-        try { wm.removeView(inBox); } catch (Throwable ignored) {}
+        try { if (inBox.getParent() != null) wm.removeView(inBox); } catch (Throwable ignored) {}
+        if (card != null) card.fxTouch();
     }
 
-    private void showInput() {
-        try {
-            if (inBox == null) {
-                inBox = new LinearLayout(this);
-                inBox.setOrientation(LinearLayout.HORIZONTAL);
-                inBox.setPadding(dp(12), dp(8), dp(8), dp(8));
-                GradientDrawable bg = new GradientDrawable();
-                bg.setCornerRadius(dp(16));
-                bg.setColor(0xF20A1020);
-                bg.setStroke(dp(1), 0x553F7BFF);
-                inBox.setBackground(bg);
-                inEdit = new android.widget.EditText(this);
-                inEdit.setHint("\u56de\u4ed6\u4e00\u53e5");
-                inEdit.setHintTextColor(0x669BE7FF);
-                inEdit.setTextColor(0xFFCFEFFF);
-                inEdit.setTextSize(15);
-                inEdit.setSingleLine(true);
-                inEdit.setBackground(null);
-                LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                inBox.addView(inEdit, ep);
-                TextView snd = new TextView(this);
-                snd.setText("\u53d1\u9001");
-                snd.setTextColor(0xFF6FD0FF);
-                snd.setTextSize(15);
-                snd.setPadding(dp(10), dp(6), dp(10), dp(6));
-                snd.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { sendReply(); }
-                });
-                inBox.addView(snd);
-                TextView spk = new TextView(this);
-                spk.setText("\uD83D\uDD0A");
-                spk.setTextSize(17);
-                spk.setPadding(dp(6), dp(4), dp(10), dp(4));
-                spk.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        toggleVoice();
-                        ((TextView) v).setText(voiceOn ? "\uD83D\uDD0A" : "\uD83D\uDD07");
-                    }
-                });
-                inBox.addView(spk);
-                TextView cls = new TextView(this);
-                cls.setText("\u00d7");
-                cls.setTextColor(0x99CFEFFF);
-                cls.setTextSize(18);
-                cls.setPadding(dp(8), dp(2), dp(12), dp(2));
-                cls.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { hideInput(); }
-                });
-                inBox.addView(cls);
-                lpInput = new WindowManager.LayoutParams(
-                        WindowManager.LayoutParams.MATCH_PARENT,
-                        WindowManager.LayoutParams.WRAP_CONTENT,
-                        overlayType(),
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                                | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-                        PixelFormat.TRANSLUCENT);
-                lpInput.gravity = Gravity.BOTTOM;
-                inBox.setOnTouchListener(new View.OnTouchListener() {
-                    @Override public boolean onTouch(View v, MotionEvent e) {
-                        if (e.getAction() == MotionEvent.ACTION_OUTSIDE) { hideInput(); return true; }
-                        return false;
-                    }
-                });
-                inEdit.setOnKeyListener(new View.OnKeyListener() {
-                    @Override public boolean onKey(View v, int code, android.view.KeyEvent ev) {
-                        if (code == android.view.KeyEvent.KEYCODE_BACK && ev.getAction() == android.view.KeyEvent.ACTION_DOWN) {
-                            hideInput();
-                            return true;
-                        }
-                        return false;
-                    }
-                });
-                lpInput.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                        | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE;
+    private void buildInput() {
+        if (inBox != null) return;
+        inBox = new LinearLayout(this);
+        inBox.setOrientation(LinearLayout.HORIZONTAL);
+        inBox.setGravity(Gravity.CENTER_VERTICAL);
+        inBox.setPadding(dp(14), dp(6), dp(8), dp(6));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(20));
+        bg.setColor(0xF7080E1A);
+        bg.setStroke(dp(1), 0x663F7BFF);
+        inBox.setBackground(bg);
+
+        inEdit = new android.widget.EditText(this);
+        inEdit.setHint("\u56de\u4ed6\u4e00\u53e5");
+        inEdit.setHintTextColor(0x889BE7FF);
+        inEdit.setTextColor(0xFFEAF9FF);
+        inEdit.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17);
+        inEdit.setTypeface(android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD));
+        inEdit.setSingleLine(true);
+        inEdit.setBackground(null);
+        inEdit.setPadding(dp(4), dp(10), dp(4), dp(10));
+        inEdit.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        inEdit.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEND);
+        inEdit.setShowSoftInputOnFocus(true);
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        inBox.addView(inEdit, ep);
+
+        TextView snd = new TextView(this);
+        snd.setText("\u53d1\u9001");
+        snd.setTextColor(0xFF6FD0FF);
+        snd.setTextSize(16);
+        snd.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        snd.setPadding(dp(10), dp(8), dp(10), dp(8));
+        snd.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sendReply(); }
+        });
+        inBox.addView(snd);
+
+        TextView spk = new TextView(this);
+        spk.setText("\uD83D\uDD0A");
+        spk.setTextSize(17);
+        spk.setPadding(dp(6), dp(4), dp(10), dp(4));
+        spk.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                toggleVoice();
+                ((TextView) v).setText(voiceOn ? "\uD83D\uDD0A" : "\uD83D\uDD07");
             }
+        });
+        inBox.addView(spk);
+
+        TextView cls = new TextView(this);
+        cls.setText("\u00d7");
+        cls.setTextColor(0x99CFEFFF);
+        cls.setTextSize(18);
+        cls.setPadding(dp(8), dp(2), dp(12), dp(2));
+        cls.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { hideInput(); }
+        });
+        inBox.addView(cls);
+
+        lpInput = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                PixelFormat.TRANSLUCENT);
+        lpInput.gravity = Gravity.TOP;
+        lpInput.y = dp(300);
+        lpInput.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+                | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE;
+        if (Build.VERSION.SDK_INT >= 30) {
             try {
-                if (card != null && card.getVisibility() == View.VISIBLE) {
-                    int sh = getResources().getDisplayMetrics().heightPixels;
-                    int ch = card.getHeight() > 0 ? card.getHeight() : dp(120);
-                    int limit = sh - dp(360);
-                    if (lpCard.y + ch > limit) {
-                        lpCard.y = Math.max(dp(8), limit - ch - dp(8));
-                        wm.updateViewLayout(card, lpCard);
-                    }
-                }
+                lpInput.setFitInsetsTypes(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.ime());
             } catch (Throwable ignored) {}
-            try { wm.addView(inBox, lpInput); } catch (Throwable ignored) {}
+            inBox.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override public android.view.WindowInsets onApplyWindowInsets(View v, android.view.WindowInsets ins) {
+                    int b = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+                    if (b > 0) { imeH = b; liftBy(); }
+                    return ins;
+                }
+            });
+        }
+
+        inBox.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                if (e.getAction() == MotionEvent.ACTION_OUTSIDE) { hideInput(); return true; }
+                return false;
+            }
+        });
+        inEdit.setOnKeyListener(new View.OnKeyListener() {
+            @Override public boolean onKey(View v, int code, android.view.KeyEvent ev) {
+                if (code == android.view.KeyEvent.KEYCODE_BACK && ev.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                    hideInput();
+                    return true;
+                }
+                return false;
+            }
+        });
+        inEdit.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent ev) {
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) { sendReply(); return true; }
+                return false;
+            }
+        });
+    }
+
+    private void focusIme(final int attempt) {
+        if (!inputOpen || inEdit == null) return;
+        try {
             inEdit.requestFocus();
             android.view.inputmethod.InputMethodManager imm =
                     (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
             if (imm != null) imm.showSoftInput(inEdit, 0);
+        } catch (Throwable ignored) {}
+        if (attempt < 3) {
+            ui.postDelayed(new Runnable() {
+                @Override public void run() { focusIme(attempt + 1); }
+            }, 120);
+        }
+    }
+
+    private final Runnable imeProbe = new Runnable() {
+        @Override public void run() {
+            if (!inputOpen || inBox == null) return;
+            try {
+                android.graphics.Rect r = new android.graphics.Rect();
+                inBox.getWindowVisibleDisplayFrame(r);
+                int sh = getResources().getDisplayMetrics().heightPixels;
+                int gap = sh - r.bottom;
+                if (gap > dp(90) && Math.abs(gap - imeH) > dp(8)) { imeH = gap; liftBy(); }
+            } catch (Throwable ignored) {}
+            ui.postDelayed(this, 300);
+        }
+    };
+
+    private void liftBy() {
+        if (lpInput == null || inBox == null || !inputOpen) return;
+        int sh = getResources().getDisplayMetrics().heightPixels;
+        int bh = inBox.getHeight() > 0 ? inBox.getHeight() : dp(56);
+        int ime = imeH > 0 ? imeH : lastImeH;
+        if (ime <= 0) ime = (int) (sh * 0.42f);
+        int top = sh - ime - bh - dp(12);
+        if (top < dp(60)) top = dp(60);
+        if (imeH > 0) lastImeH = imeH;
+        if (lpInput.y != top) {
+            lpInput.y = top;
+            try { if (inBox.getParent() != null) wm.updateViewLayout(inBox, lpInput); } catch (Throwable ignored) {}
+        }
+        try {
+            if (card != null && card.getVisibility() == View.VISIBLE && card.getHeight() > 0) {
+                int lim = top - card.getHeight() - dp(10);
+                if (lim < dp(8)) lim = dp(8);
+                if (lpCard.y > lim) { lpCard.y = lim; wm.updateViewLayout(card, lpCard); }
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void showInput() {
+        try {
+            if (inBox == null) buildInput();
+            inputOpen = true;
+            imeH = 0;
+            int sh = getResources().getDisplayMetrics().heightPixels;
+            lpInput.y = Math.max(dp(8), (int) (sh * 0.45f));
+            if (inBox.getParent() == null) wm.addView(inBox, lpInput);
+            ui.post(liftBy);
+            ui.postDelayed(liftBy, 80);
+            ui.postDelayed(imeProbe, 200);
+            inEdit.post(new Runnable() {
+                @Override public void run() { focusIme(0); }
+            });
         } catch (Throwable ignored) {}
     }
 
@@ -720,7 +814,9 @@ public class OverlayService extends Service {
                 cv.drawText(sb.substring(i, i + 1), 0, 0, pt);
                 cv.restore();
             }
-            if (getVisibility() == VISIBLE) postInvalidateOnAnimation();
+            boolean more = playing || scT > 0 || rfT > 0 || exitT > 0 || jAmp > 0 || brAmp > 0;
+            if (!more) { for (int k = Math.max(0, born.size() - 10); k < born.size(); k++) { if (now - born.get(k) < Math.max(1, enterMs)) { more = true; break; } } }
+            if (more && getVisibility() == VISIBLE) postInvalidateOnAnimation();
         }
 
         private int lerp(int a, int b, float f) {
@@ -749,6 +845,7 @@ public class OverlayService extends Service {
         private final Runnable tick = new Runnable() {
             @Override public void run() {
                 if (w == null) return;
+                if (inputOpen) { h.postDelayed(this, 160); return; }
                 if (System.currentTimeMillis() > until) {
                     r.setTranslationX(0);
                     c.setTranslationX(0);
@@ -967,6 +1064,8 @@ public class OverlayService extends Service {
             float a = on ? 1f : 0f;
             g1.setAlpha(a); g2.setAlpha(a); r.setAlpha(a); c.setAlpha(a);
         }
+
+        void fxTouch() { if (lt != null) lt.invalidate(); }
 
         private void typewrite(final String src) {
             h.removeCallbacks(tw);
