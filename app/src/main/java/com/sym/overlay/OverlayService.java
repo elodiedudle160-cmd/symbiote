@@ -378,6 +378,10 @@ public class OverlayService extends Service {
         }
     };
 
+    private final Runnable reLift = new Runnable() {
+        @Override public void run() { liftBy(); }
+    };
+
     private void liftBy() {
         if (lpInput == null || inBox == null || !inputOpen) return;
         int sh = getResources().getDisplayMetrics().heightPixels;
@@ -408,8 +412,8 @@ public class OverlayService extends Service {
             int sh = getResources().getDisplayMetrics().heightPixels;
             lpInput.y = Math.max(dp(8), (int) (sh * 0.45f));
             if (inBox.getParent() == null) wm.addView(inBox, lpInput);
-            ui.post(liftBy);
-            ui.postDelayed(liftBy, 80);
+            ui.post(reLift);
+            ui.postDelayed(reLift, 80);
             ui.postDelayed(imeProbe, 200);
             inEdit.post(new Runnable() {
                 @Override public void run() { focusIme(0); }
