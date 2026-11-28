@@ -497,7 +497,7 @@ public class OverlayService extends Service {
                     else {
                         float decay = 1f - rk;
                         dx += (float) Math.sin((now - rfT) / 28f + i * 0.5f) * dp(4) * decay;
-                        dy += (float) Math.sin((now - rfT) / 19f + i) * dp(1.6f) * decay;
+                        dy += (float) Math.sin((now - rfT) / 19f + i) * dp(2) * decay;
                     }
                 }
                 if (exitStart > 0) {
