@@ -238,17 +238,21 @@ public class OverlayService extends Service {
                     r.setTranslationX(0);
                     c.setTranslationX(0);
                     w.setTranslationY(0);
+                    w.setTranslationX(0);
+                    w.setScaleX(1f);
                     w.setAlpha(1f);
                     scan.setAlpha(0f);
                     return;
                 }
-                int dx = rnd.nextInt(7) - 3;
-                int dy = rnd.nextInt(5) - 2;
-                r.setTranslationX(-2 + dx);
-                c.setTranslationX(2 - dx);
+                int dx = rnd.nextInt(15) - 7;
+                int dy = rnd.nextInt(9) - 4;
+                r.setTranslationX(-5 + dx);
+                c.setTranslationX(5 - dx);
                 w.setTranslationY(dy);
-                w.setAlpha(0.82f + rnd.nextFloat() * 0.18f);
-                scan.setAlpha(0.5f + rnd.nextFloat() * 0.5f);
+                w.setTranslationX(dx / 2);
+                w.setAlpha(0.55f + rnd.nextFloat() * 0.45f);
+                w.setScaleX(0.985f + rnd.nextFloat() * 0.03f);
+                scan.setAlpha(0.6f + rnd.nextFloat() * 0.4f);
                 h.postDelayed(this, 55);
             }
         };
@@ -332,7 +336,7 @@ public class OverlayService extends Service {
         }
 
         void glitch() {
-            until = System.currentTimeMillis() + 1400;
+            until = System.currentTimeMillis() + 2200;
             h.removeCallbacks(tick);
             h.post(tick);
         }
@@ -366,14 +370,24 @@ public class OverlayService extends Service {
             @Override public void run() {
                 if (shown >= src.length()) return;
                 shown = Math.min(src.length(), shown + 3);
-                body.setText(src.substring(0, shown));
+                String t = src.substring(0, shown);
+                if (rnd.nextInt(4) == 0) {
+                    t = t + "█";
+                }
+                body.setText(t);
                 h.postDelayed(this, 12);
             }
         };
 
         private final Runnable shake = new Runnable() {
             @Override public void run() {
-                head.setTranslationX(rnd.nextInt(9) - 4);
+                head.setTranslationX(rnd.nextInt(19) - 9);
+                head.setAlpha(0.55f + rnd.nextFloat() * 0.45f);
+                if (rnd.nextInt(4) == 0) {
+                    setBackgroundColor(0xF2_3A_05_08);
+                } else {
+                    setBackgroundColor(0xF2_05_05_08);
+                }
                 h.postDelayed(this, 70);
             }
         };
