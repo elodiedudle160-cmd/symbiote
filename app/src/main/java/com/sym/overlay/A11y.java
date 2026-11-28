@@ -66,13 +66,22 @@ public class A11y extends AccessibilityService {
         } catch (Throwable ignored) {}
     }
 
-    public boolean drag(int x1, int y1, int x2, int y2, int ms) {
+    public boolean drag(int x1, int y1, int x2, int y2, int ms, int holdMs) {
         try {
+            int total = Math.max(400, ms);
+            float h = Math.min(0.85f, holdMs / (float) total);
             Path p = new Path();
-            p.moveTo(x1, y1);
-            p.lineTo(x2, y2);
-            GestureDescription.StrokeDescription s = new GestureDescription.StrokeDescription(p, 0, Math.max(150, ms));
-            return dispatchGesture(new GestureDescription.Builder().addStroke(s).build(), null, null);
+            int steps = 60;
+            for (int i = 0; i <= steps; i++) {
+                float t = (float) i / steps;
+                float k = t <= h ? 0f : (t - h) / (1f - h);
+                float x = x1 + (x2 - x1) * k;
+                float y = y1 + (y2 - y1) * k;
+                if (i == 0) p.moveTo(x, y); else p.lineTo(x, y);
+            }
+            GestureDescription.StrokeDescription sd =
+                    new GestureDescription.StrokeDescription(p, 0, total);
+            return dispatchGesture(new GestureDescription.Builder().addStroke(sd).build(), null, null);
         } catch (Throwable e) { return false; }
     }
 

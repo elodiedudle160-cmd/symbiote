@@ -1636,14 +1636,15 @@ public class OverlayService extends Service {
             } else if (path.startsWith("/dump")) {
                 out = (A11y.I == null) ? "{\"ok\":false,\"nodes\":[]}" : A11y.LAST;
             } else if (path.startsWith("/drag")) {
-                int x1 = 0, y1 = 0, x2 = 0, y2 = 0, ms = 600;
+                int x1 = 0, y1 = 0, x2 = 0, y2 = 0, ms = 900, holdMs = 620;
                 try {
                     JSONObject o = new JSONObject(body.isEmpty() ? "{}" : body);
                     x1 = o.optInt("x1"); y1 = o.optInt("y1");
                     x2 = o.optInt("x2"); y2 = o.optInt("y2");
-                    ms = o.optInt("ms", 600);
+                    ms = o.optInt("ms", 900);
+                    holdMs = o.optInt("hold", 620);
                 } catch (Throwable ignored) {}
-                boolean ok = A11y.I != null && A11y.I.drag(x1, y1, x2, y2, ms);
+                boolean ok = A11y.I != null && A11y.I.drag(x1, y1, x2, y2, ms, holdMs);
                 out = "{\"ok\":" + ok + "}";
             } else if (path.startsWith("/tap")) {
                 int tx = 0, ty = 0;
