@@ -56,6 +56,8 @@ public class OverlayService extends Service {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile boolean running = true;
     private MediaPlayer mp;
+    private ErrorDialog dlg;
+    private WindowManager.LayoutParams lpDlg;
 
     private final Runnable hideCard = new Runnable() {
         @Override public void run() {
@@ -63,6 +65,17 @@ public class OverlayService extends Service {
             card.animate().alpha(0f).setDuration(240).withEndAction(new Runnable() {
                 @Override public void run() {
                     if (card != null) card.setVisibility(View.GONE);
+                }
+            }).start();
+        }
+    };
+
+    private final Runnable hideDialog = new Runnable() {
+        @Override public void run() {
+            if (dlg == null) return;
+            dlg.animate().alpha(0f).setDuration(120).withEndAction(new Runnable() {
+                @Override public void run() {
+                    if (dlg != null) dlg.setVisibility(View.GONE);
                 }
             }).start();
         }
@@ -87,6 +100,7 @@ public class OverlayService extends Service {
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         buildCard();
         buildFull();
+        buildDialog();
         Thread t = new Thread(new Runnable() {
             @Override public void run() { serve(); }
         }, "card-server");
@@ -186,9 +200,36 @@ public class OverlayService extends Service {
         }
     }
 
+    private void buildDialog() {
+        dlg = new ErrorDialog(this);
+        dlg.setVisibility(View.GONE);
+        lpDlg = new WindowManager.LayoutParams(
+                dp(300),
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lpDlg.gravity = Gravity.TOP | Gravity.START;
+        lpDlg.x = dp(40);
+        lpDlg.y = dp(300);
+        try {
+            wm.addView(dlg, lpDlg);
+            Log.i(TAG, "dialog added");
+        } catch (Throwable e) {
+            Log.e(TAG, "dialog add failed", e);
+        }
+    }
+
     private void show(final String text, final String mood, final long ms, final boolean lock) {
         ui.post(new Runnable() {
             @Override public void run() {
+                if ("dialog".equals(mood)) {
+                    if (dlg != null) dlg.showMsg(text, ms);
+                    ui.removeCallbacks(hideDialog);
+                    if (ms > 0) ui.postDelayed(hideDialog, ms);
+                    return;
+                }
                 if ("error".equals(mood)) {
                     if (full != null) full.show(text, ms, lock);
                     buzz("angry");
@@ -758,6 +799,130 @@ public class OverlayService extends Service {
                 }
             }
         });
+    }
+
+    private class ErrorDialog extends FrameLayout {
+        private final TextView title;
+        private final TextView msg;
+        private final Random rnd = new Random();
+
+        ErrorDialog(Context c) {
+            super(c);
+            setClickable(true);
+            LinearLayout col = new LinearLayout(c);
+            col.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xFFC8C8C8);
+            bg.setCornerRadius(dp(3));
+            bg.setStroke(dp(2), 0xFF404040);
+            col.setBackground(bg);
+            col.setPadding(dp(2), dp(2), dp(2), dp(8));
+
+            LinearLayout bar = new LinearLayout(c);
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable tb = new GradientDrawable();
+            tb.setColor(0xFF000080);
+            bar.setBackground(tb);
+            bar.setPadding(dp(6), dp(4), dp(3), dp(4));
+            title = new TextView(c);
+            title.setText("SYSTEM ERROR 0x0000F0F");
+            title.setTextColor(0xFFFFFFFF);
+            title.setTextSize(11);
+            title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            TextView x = new TextView(c);
+            x.setText("\u00d7");
+            x.setTextColor(0xFFFFFFFF);
+            x.setTextSize(16);
+            x.setPadding(dp(10), 0, dp(4), 0);
+            x.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { ui.post(hideDialog); }
+            });
+            bar.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            bar.addView(x);
+
+            msg = new TextView(c);
+            msg.setTextColor(0xFF101010);
+            msg.setTextSize(13);
+            msg.setLineSpacing(dp(2), 1f);
+            msg.setPadding(dp(14), dp(14), dp(14), dp(12));
+            msg.setMaxLines(6);
+
+            LinearLayout btns = new LinearLayout(c);
+            btns.setOrientation(LinearLayout.HORIZONTAL);
+            btns.setGravity(Gravity.END);
+            btns.setPadding(dp(8), 0, dp(8), 0);
+            TextView ok = mkBtn(c, "\u786e\u5b9a");
+            TextView cancel = mkBtn(c, "\u53d6\u6d88");
+            ok.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { ui.post(hideDialog); }
+            });
+            cancel.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { ui.post(hideDialog); }
+            });
+            btns.addView(cancel);
+            btns.addView(ok);
+
+            col.addView(bar);
+            col.addView(msg);
+            col.addView(btns);
+            addView(col);
+
+            setOnTouchListener(new View.OnTouchListener() {
+                private int startY, downY;
+                private int startX, downX;
+                private boolean moved;
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    switch (e.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            startY = lpDlg.y; startX = lpDlg.x;
+                            downY = (int) e.getRawY(); downX = (int) e.getRawX();
+                            moved = false; return true;
+                        case MotionEvent.ACTION_MOVE: {
+                            int dy = (int) e.getRawY() - downY;
+                            int dx = (int) e.getRawX() - downX;
+                            if (Math.abs(dy) + Math.abs(dx) > dp(8)) moved = true;
+                            lpDlg.y = startY + dy; lpDlg.x = startX + dx;
+                            try { wm.updateViewLayout(v, lpDlg); } catch (Exception ignored) {}
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+            });
+        }
+
+        private TextView mkBtn(Context c, String s) {
+            TextView t = new TextView(c);
+            t.setText(s);
+            t.setTextColor(0xFF101010);
+            t.setTextSize(12);
+            t.setPadding(dp(14), dp(8), dp(14), dp(8));
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(0xFFE0E0E0);
+            g.setCornerRadius(dp(2));
+            g.setStroke(dp(1), 0xFF505050);
+            t.setBackground(g);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(dp(6), 0, 0, 0);
+            t.setLayoutParams(lp);
+            return t;
+        }
+
+        void showMsg(String text, long ms) {
+            msg.setText(text == null ? "" : text);
+            title.setText("SYSTEM ERROR 0x" + String.format("%06X", rnd.nextInt(0xFFFFFF)));
+            int maxX = Math.max(dp(20), getResources().getDisplayMetrics().widthPixels - dp(300));
+            int maxY = Math.max(dp(120), getResources().getDisplayMetrics().heightPixels - dp(400));
+            lpDlg.x = dp(12) + rnd.nextInt(Math.max(1, maxX - dp(12)));
+            lpDlg.y = dp(120) + rnd.nextInt(Math.max(1, maxY));
+            try { wm.updateViewLayout(this, lpDlg); } catch (Exception ignored) {}
+            setVisibility(View.VISIBLE);
+            setAlpha(0f);
+            animate().alpha(1f).setDuration(120).start();
+            buzz("annoyed");
+        }
     }
 
     private void serve() {
