@@ -941,17 +941,7 @@ public class OverlayService extends Service {
             if (lt != null) {
                 lt.setVisibility(View.VISIBLE);
                 int dsz = reqSize > 0 ? reqSize : (("angry".equals(mood) || "error".equals(mood)) ? 19 : 15);
-                lt.onLayout = new Runnable() {
-                    @Override public void run() {
-                        try {
-                            int w = card.lt.needW() + dp(10);
-                            if (w > dp(80) && Math.abs(w - lpCard.width) > dp(4)) {
-                                lpCard.width = w;
-                                wm.updateViewLayout(card, lpCard);
-                            }
-                        } catch (Throwable ignored) {}
-                    }
-                };
+                lt.onLayout = null;
                 lt.start(reqScript, reqStyle, base, reqHold);
             }
         }
