@@ -535,6 +535,7 @@ public class OverlayService extends Service {
     private void show(final String text, final String mood, final long ms, final boolean lock) {
         ui.post(new Runnable() {
             @Override public void run() {
+                hideInput();
                 if ("storm".equals(mood)) {
                     if (storm != null) storm.begin(text, ms);
                     ui.removeCallbacks(hideStorm);
