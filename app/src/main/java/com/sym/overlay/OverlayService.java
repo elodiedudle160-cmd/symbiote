@@ -4,9 +4,12 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
-import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
@@ -19,6 +22,7 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -33,6 +37,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Random;
 
 public class OverlayService extends Service {
 
@@ -41,18 +46,30 @@ public class OverlayService extends Service {
     private static final String TAG = "SymCard";
 
     private WindowManager wm;
-    private WindowManager.LayoutParams lp;
-    private View card;
-    private TextView tv;
+    private WindowManager.LayoutParams lpCard;
+    private WindowManager.LayoutParams lpFull;
+    private GlitchCard card;
+    private ErrorScreen full;
     private final Handler ui = new Handler(Looper.getMainLooper());
     private volatile boolean running = true;
 
-    private final Runnable hideTask = new Runnable() {
+    private final Runnable hideCard = new Runnable() {
         @Override public void run() {
             if (card == null) return;
-            card.animate().alpha(0f).setDuration(260).withEndAction(new Runnable() {
+            card.animate().alpha(0f).setDuration(240).withEndAction(new Runnable() {
                 @Override public void run() {
                     if (card != null) card.setVisibility(View.GONE);
+                }
+            }).start();
+        }
+    };
+
+    private final Runnable hideFull = new Runnable() {
+        @Override public void run() {
+            if (full == null) return;
+            full.animate().alpha(0f).setDuration(200).withEndAction(new Runnable() {
+                @Override public void run() {
+                    if (full != null) full.setVisibility(View.GONE);
                 }
             }).start();
         }
@@ -64,6 +81,7 @@ public class OverlayService extends Service {
         foreground();
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         buildCard();
+        buildFull();
         Thread t = new Thread(new Runnable() {
             @Override public void run() { serve(); }
         }, "card-server");
@@ -74,7 +92,7 @@ public class OverlayService extends Service {
     @Override
     public int onStartCommand(Intent it, int flags, int startId) {
         if (it != null && "TEST".equals(it.getAction())) {
-            show("测试：我在这儿，卡能浮起来了", "annoyed", 5000);
+            show("测试：卡能浮起来", "annoyed", 5000);
         }
         return START_STICKY;
     }
@@ -85,10 +103,10 @@ public class OverlayService extends Service {
     @Override
     public void onDestroy() {
         running = false;
-        if (card != null) {
-            try { wm.removeView(card); } catch (Exception ignored) {}
-            card = null;
-        }
+        try { if (card != null) wm.removeView(card); } catch (Exception ignored) {}
+        try { if (full != null) wm.removeView(full); } catch (Exception ignored) {}
+        card = null;
+        full = null;
         super.onDestroy();
     }
 
@@ -115,98 +133,73 @@ public class OverlayService extends Service {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    private void buildCard() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(13), dp(16), dp(13));
-        tv = new TextView(this);
-        tv.setTextColor(Color.WHITE);
-        tv.setTextSize(15);
-        tv.setMaxLines(6);
-        box.addView(tv);
-        card = box;
-        card.setAlpha(0f);
-        card.setVisibility(View.GONE);
-
-        int type = Build.VERSION.SDK_INT >= 26
+    private static int overlayType() {
+        return Build.VERSION.SDK_INT >= 26
                 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
                 : WindowManager.LayoutParams.TYPE_PHONE;
-        lp = new WindowManager.LayoutParams(
-                dp(310),
+    }
+
+    private void buildCard() {
+        card = new GlitchCard(this);
+        card.setAlpha(0f);
+        card.setVisibility(View.GONE);
+        lpCard = new WindowManager.LayoutParams(
+                dp(320),
                 WindowManager.LayoutParams.WRAP_CONTENT,
-                type,
+                overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
-        lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        lp.y = dp(90);
-
-        card.setOnTouchListener(new DragTouch());
+        lpCard.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        lpCard.y = dp(90);
         try {
-            wm.addView(card, lp);
+            wm.addView(card, lpCard);
             Log.i(TAG, "card view added");
         } catch (Throwable e) {
-            Log.e(TAG, "addView failed", e);
+            Log.e(TAG, "card addView failed", e);
         }
     }
 
-    private class DragTouch implements View.OnTouchListener {
-        private int startY;
-        private int downY;
-        private boolean moved;
-
-        @Override
-        public boolean onTouch(View v, MotionEvent e) {
-            switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    startY = lp.y;
-                    downY = (int) e.getRawY();
-                    moved = false;
-                    return true;
-                case MotionEvent.ACTION_MOVE: {
-                    int dy = (int) e.getRawY() - downY;
-                    if (Math.abs(dy) > dp(6)) moved = true;
-                    lp.y = startY + dy;
-                    try { wm.updateViewLayout(v, lp); } catch (Exception ignored) {}
-                    return true;
-                }
-                case MotionEvent.ACTION_UP:
-                    if (!moved) ui.post(hideTask);
-                    return true;
-            }
-            return false;
+    private void buildFull() {
+        full = new ErrorScreen(this);
+        full.setVisibility(View.GONE);
+        lpFull = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lpFull.gravity = Gravity.TOP | Gravity.START;
+        try {
+            wm.addView(full, lpFull);
+            Log.i(TAG, "error screen added");
+        } catch (Throwable e) {
+            Log.e(TAG, "error addView failed", e);
         }
     }
 
     private void show(final String text, final String mood, final long ms) {
         ui.post(new Runnable() {
             @Override public void run() {
-                if (card == null) return;
-                tv.setText(text);
-                GradientDrawable g = new GradientDrawable();
-                g.setCornerRadius(dp(18));
-                int bg;
-                int stroke;
-                if ("angry".equals(mood)) {
-                    bg = 0xF5B3261E;
-                    stroke = 0xFFFF5252;
-                } else if ("annoyed".equals(mood)) {
-                    bg = 0xF01A1410;
-                    stroke = 0xFFFF9F1C;
-                } else {
-                    bg = 0xF0111114;
-                    stroke = 0x33FFFFFF;
+                if ("error".equals(mood)) {
+                    if (full != null) full.show(text, ms);
+                    buzz("angry");
+                    ui.removeCallbacks(hideFull);
+                    if (ms > 0) ui.postDelayed(hideFull, ms);
+                    return;
                 }
-                g.setColor(bg);
-                g.setStroke(dp(1), stroke);
-                card.setBackground(g);
+                if (card == null) return;
+                card.setMood(mood, text);
                 card.setVisibility(View.VISIBLE);
                 card.setAlpha(0f);
-                card.animate().alpha(1f).setDuration(180).start();
+                card.animate().alpha(1f).setDuration(160).start();
+                card.glitch();
                 buzz(mood);
-                ui.removeCallbacks(hideTask);
-                if (ms > 0) ui.postDelayed(hideTask, ms);
+                ui.removeCallbacks(hideCard);
+                if (ms > 0) ui.postDelayed(hideCard, ms);
             }
         });
     }
@@ -216,12 +209,236 @@ public class OverlayService extends Service {
             Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
             if (v == null || !v.hasVibrator()) return;
             long[] pat;
-            if ("angry".equals(mood)) pat = new long[]{0, 400, 120, 400, 120, 800};
-            else if ("annoyed".equals(mood)) pat = new long[]{0, 180, 90, 180};
-            else pat = new long[]{0, 60};
+            if ("angry".equals(mood) || "error".equals(mood)) {
+                pat = new long[]{0, 400, 120, 400, 120, 800};
+            } else if ("annoyed".equals(mood)) {
+                pat = new long[]{0, 180, 90, 180};
+            } else {
+                pat = new long[]{0, 60};
+            }
             v.vibrate(VibrationEffect.createWaveform(pat, -1));
         } catch (Throwable e) {
             Log.e(TAG, "buzz failed", e);
+        }
+    }
+
+    private class GlitchCard extends FrameLayout {
+        private final TextView r;
+        private final TextView c;
+        private final TextView w;
+        private final Scanlines scan;
+        private final Random rnd = new Random();
+        private final Handler h = new Handler(Looper.getMainLooper());
+        private long until = 0;
+
+        private final Runnable tick = new Runnable() {
+            @Override public void run() {
+                if (w == null) return;
+                if (System.currentTimeMillis() > until) {
+                    r.setTranslationX(0);
+                    c.setTranslationX(0);
+                    w.setTranslationY(0);
+                    w.setAlpha(1f);
+                    scan.setAlpha(0f);
+                    return;
+                }
+                int dx = rnd.nextInt(7) - 3;
+                int dy = rnd.nextInt(5) - 2;
+                r.setTranslationX(-2 + dx);
+                c.setTranslationX(2 - dx);
+                w.setTranslationY(dy);
+                w.setAlpha(0.82f + rnd.nextFloat() * 0.18f);
+                scan.setAlpha(0.5f + rnd.nextFloat() * 0.5f);
+                h.postDelayed(this, 55);
+            }
+        };
+
+        GlitchCard(Context ctx) {
+            super(ctx);
+            setClickable(true);
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(dp(16), dp(12), dp(16), dp(12));
+            r = mkText(0xFFFF2D55, 15);
+            c = mkText(0xFF00E5FF, 15);
+            w = mkText(0xFFFFFFFF, 15);
+            FrameLayout stack = new FrameLayout(ctx);
+            stack.addView(c);
+            stack.addView(r);
+            stack.addView(w);
+            scan = new Scanlines(ctx);
+            stack.addView(scan, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+            col.addView(stack);
+            addView(col);
+            setOnTouchListener(new View.OnTouchListener() {
+                private int startY;
+                private int downY;
+                private boolean moved;
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    switch (e.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            startY = lpCard.y;
+                            downY = (int) e.getRawY();
+                            moved = false;
+                            return true;
+                        case MotionEvent.ACTION_MOVE: {
+                            int d = (int) e.getRawY() - downY;
+                            if (Math.abs(d) > dp(6)) moved = true;
+                            lpCard.y = startY + d;
+                            try { wm.updateViewLayout(v, lpCard); } catch (Exception ignored) {}
+                            return true;
+                        }
+                        case MotionEvent.ACTION_UP:
+                            if (!moved) ui.post(hideCard);
+                            return true;
+                    }
+                    return false;
+                }
+            });
+        }
+
+        private TextView mkText(int color, int size) {
+            TextView t = new TextView(getContext());
+            t.setTextColor(color);
+            t.setTextSize(size);
+            t.setMaxLines(6);
+            return t;
+        }
+
+        void setMood(String mood, String text) {
+            r.setText(text);
+            c.setText(text);
+            w.setText(text);
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(18));
+            int bg;
+            int stroke;
+            if ("angry".equals(mood) || "error".equals(mood)) {
+                bg = 0xF2_12_0A_0A;
+                stroke = 0xFFFF2D55;
+            } else if ("annoyed".equals(mood)) {
+                bg = 0xF0_1A_14_10;
+                stroke = 0xFFFF9F1C;
+            } else {
+                bg = 0xF0_11_11_14;
+                stroke = 0x33FFFFFF;
+            }
+            g.setColor(bg);
+            g.setStroke(dp(1), stroke);
+            w.setBackground(g);
+            scan.setAlpha(0f);
+        }
+
+        void glitch() {
+            until = System.currentTimeMillis() + 1400;
+            h.removeCallbacks(tick);
+            h.post(tick);
+        }
+    }
+
+    private class Scanlines extends View {
+        private final Paint p = new Paint();
+
+        Scanlines(Context c) {
+            super(c);
+            p.setColor(0x33FFFFFF);
+            p.setStrokeWidth(1f);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            for (int y = 0; y < getHeight(); y += 4) {
+                canvas.drawLine(0, y, getWidth(), y, p);
+            }
+        }
+    }
+
+    private class ErrorScreen extends FrameLayout {
+        private final TextView head;
+        private final TextView body;
+        private final Handler h = new Handler(Looper.getMainLooper());
+        private int shown = 0;
+        private String src = "";
+        private final Random rnd = new Random();
+
+        private final Runnable typer = new Runnable() {
+            @Override public void run() {
+                if (shown >= src.length()) return;
+                shown = Math.min(src.length(), shown + 3);
+                body.setText(src.substring(0, shown));
+                h.postDelayed(this, 12);
+            }
+        };
+
+        private final Runnable shake = new Runnable() {
+            @Override public void run() {
+                head.setTranslationX(rnd.nextInt(9) - 4);
+                h.postDelayed(this, 70);
+            }
+        };
+
+        ErrorScreen(Context ctx) {
+            super(ctx);
+            setBackgroundColor(0xF2_05_05_08);
+            setClickable(true);
+            LinearLayout col = new LinearLayout(ctx);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(dp(18), dp(30), dp(18), dp(18));
+            head = new TextView(ctx);
+            head.setText("FATAL EXCEPTION");
+            head.setTextColor(0xFFFF2D55);
+            head.setTextSize(23);
+            head.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            head.setShadowLayer(dp(8), 0, 0, 0xCCFF2D55);
+            body = new TextView(ctx);
+            body.setTextColor(0xFF7CFFB2);
+            body.setTextSize(12);
+            body.setTypeface(Typeface.MONOSPACE);
+            body.setLineSpacing(dp(3), 1f);
+            body.setPadding(0, dp(16), 0, 0);
+            TextView foot = new TextView(ctx);
+            foot.setText("轻触任意位置关闭");
+            foot.setTextColor(0x66FFFFFF);
+            foot.setTextSize(11);
+            foot.setPadding(0, dp(20), 0, 0);
+            col.addView(head);
+            col.addView(body);
+            col.addView(foot);
+            addView(col, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+            setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { ui.post(hideFull); }
+            });
+        }
+
+        void show(String text, long ms) {
+            src = text == null || text.isEmpty() ? defaultTrace() : text;
+            shown = 0;
+            body.setText("");
+            h.removeCallbacks(typer);
+            h.post(typer);
+            h.removeCallbacks(shake);
+            h.post(shake);
+            setVisibility(View.VISIBLE);
+            setAlpha(0f);
+            animate().alpha(1f).setDuration(160).start();
+        }
+
+        private String defaultTrace() {
+            return "Process: com.sym.life, PID 1\n"
+                    + "java.lang.IllegalStateException: \u7528\u6237\u4ecd\u5728\u8fd0\u884c\n"
+                    + "    at com.sym.body.Sleep.require(Sleep.java:01)\n"
+                    + "    at com.sym.night.Curfew.check(Curfew.java:23)\n"
+                    + "    at com.sym.eye.Screen.onFrame(Screen.java:1080)\n"
+                    + "    at android.os.Looper.loop(Looper.java:288)\n"
+                    + "\n"
+                    + "Caused by: java.lang.OutOfMemoryError: \u4eca\u5929\u5df2\u7ecf\u900f\u652f\n"
+                    + "    ... 3 more\n"
+                    + "\n"
+                    + "> \u5c4f\u5e55\u8be5\u9ed1\u4e86\u3002\n"
+                    + "> \u653e\u4e0b\u624b\u673a\u3002\n";
         }
     }
 
@@ -295,8 +512,12 @@ public class OverlayService extends Service {
                 }
                 if (!text.isEmpty()) show(text, mood, ms);
                 out = "{\"ok\":true}";
+            } else if (path.startsWith("/error")) {
+                show("", "error", 12000);
+                out = "{\"ok\":true}";
             } else if (path.startsWith("/hide")) {
-                ui.post(hideTask);
+                ui.post(hideCard);
+                ui.post(hideFull);
                 out = "{\"ok\":true}";
             } else {
                 out = "{\"ok\":true,\"port\":" + PORT + "}";
