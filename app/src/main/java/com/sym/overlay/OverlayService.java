@@ -67,6 +67,7 @@ public class OverlayService extends Service {
     private final Runnable hideFull = new Runnable() {
         @Override public void run() {
             if (full == null) return;
+            full.cancel();
             full.animate().alpha(0f).setDuration(200).withEndAction(new Runnable() {
                 @Override public void run() {
                     if (full != null) full.setVisibility(View.GONE);
@@ -510,6 +511,8 @@ public class OverlayService extends Service {
         private final Handler h = new Handler(Looper.getMainLooper());
         private int shown = 0;
         private int cd = 3;
+        private long lastTap = 0;
+        private boolean lockPending = false;
         private String src = "";
         private final Random rnd = new Random();
 
@@ -554,6 +557,7 @@ public class OverlayService extends Service {
                     cd--;
                     h.postDelayed(this, 880);
                 } else {
+                    lockPending = false;
                     count.setText("LOCK");
                     count.setTextSize(30);
                     beep();
@@ -629,7 +633,18 @@ public class OverlayService extends Service {
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT));
             setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { ui.post(hideFull); }
+                @Override public void onClick(View v) {
+                    if (lockPending) {
+                        long now = System.currentTimeMillis();
+                        if (now - lastTap > 450) {
+                            lastTap = now;
+                            beep();
+                            foot.setText("再点一次取消");
+                            return;
+                        }
+                    }
+                    ui.post(hideFull);
+                }
             });
         }
 
@@ -674,10 +689,15 @@ public class OverlayService extends Service {
             }
         }
 
+        void cancel() {
+            lockPending = false;
+        }
+
         void show(String text, long ms, boolean lock) {
             src = text == null || text.isEmpty() ? defaultTrace() : text;
             shown = 0;
             cd = 3;
+            lockPending = lock;
             count.setTextSize(88);
             count.setVisibility(View.GONE);
             body.setText("");
