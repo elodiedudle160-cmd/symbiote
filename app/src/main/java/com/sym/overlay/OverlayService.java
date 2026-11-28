@@ -14,6 +14,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -23,11 +24,13 @@ import android.widget.TextView;
 
 import org.json.JSONObject;
 
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
@@ -36,6 +39,7 @@ public class OverlayService extends Service {
 
     public static final int PORT = 8767;
     private static final String CH = "sym_card";
+    private static final String TAG = "SymCard";
 
     private WindowManager wm;
     private WindowManager.LayoutParams lp;
@@ -220,58 +224,58 @@ public class OverlayService extends Service {
     private void serve() {
         ServerSocket ss = null;
         try {
-            ss = new ServerSocket(PORT, 16, InetAddress.getByName("127.0.0.1"));
+            ss = new ServerSocket();
+            ss.setReuseAddress(true);
+            ss.bind(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), PORT), 16);
+            Log.i(TAG, "listen ok on " + PORT);
             while (running) {
                 final Socket s = ss.accept();
                 Thread t = new Thread(new Runnable() {
                     @Override public void run() { handle(s); }
-                });
+                }, "card-" + s.getPort());
                 t.setDaemon(true);
                 t.start();
             }
-        } catch (Exception ignored) {
+        } catch (Throwable e) {
+            Log.e(TAG, "serve died", e);
         } finally {
             try { if (ss != null) ss.close(); } catch (Exception ignored) {}
         }
     }
 
-    private static String readLine(InputStream in) throws IOException {
-        ByteArrayOutputStream b = new ByteArrayOutputStream();
-        int c;
-        while ((c = in.read()) != -1) {
-            if (c == '\n') break;
-            if (c != '\r') b.write(c);
-            if (b.size() > 4096) break;
-        }
-        return new String(b.toByteArray(), StandardCharsets.UTF_8);
-    }
-
     private void handle(Socket s) {
         try (Socket sock = s) {
-            InputStream in = sock.getInputStream();
-            String req = readLine(in);
-            if (req == null || req.isEmpty()) return;
+            BufferedInputStream in = new BufferedInputStream(sock.getInputStream());
+            StringBuilder sb = new StringBuilder();
+            int c;
+            while ((c = in.read()) != -1) {
+                sb.append((char) c);
+                int n = sb.length();
+                if (n >= 4 && sb.charAt(n - 4) == 13 && sb.charAt(n - 3) == 10
+                        && sb.charAt(n - 2) == 13 && sb.charAt(n - 1) == 10) break;
+                if (n > 16384) break;
+            }
+            String head = sb.toString();
+            String[] lines = head.split("
+");
+            String req = lines.length > 0 ? lines[0] : "";
             int len = 0;
-            String h;
-            while (!(h = readLine(in)).isEmpty()) {
+            for (String h : lines) {
                 String low = h.toLowerCase();
                 if (low.startsWith("content-length:")) {
                     try { len = Integer.parseInt(low.substring(15).trim()); } catch (Exception ignored) {}
                 }
             }
-            String body = "";
-            if (len > 0) {
-                int cap = Math.min(len, 65536);
-                byte[] buf = new byte[cap];
-                int off = 0;
-                int r;
-                while (off < cap && (r = in.read(buf, off, cap - off)) > 0) off += r;
-                body = new String(buf, 0, off, StandardCharsets.UTF_8);
-            }
+            byte[] bb = new byte[Math.max(0, Math.min(len, 65536))];
+            int off = 0;
+            int r;
+            while (off < bb.length && (r = in.read(bb, off, bb.length - off)) > 0) off += r;
+            String body = new String(bb, 0, off, StandardCharsets.UTF_8);
 
             String path = "/";
             String[] parts = req.split(" ");
             if (parts.length > 1) path = parts[1];
+            Log.i(TAG, "req " + req + " bodyLen=" + off);
 
             String out;
             if (path.startsWith("/say")) {
@@ -283,24 +287,34 @@ public class OverlayService extends Service {
                     text = o.optString("text", "");
                     mood = o.optString("mood", "calm");
                     ms = o.optLong("ms", 4000);
-                } catch (Exception ignored) {}
+                } catch (Exception e) {
+                    Log.e(TAG, "bad json", e);
+                }
                 if (!text.isEmpty()) show(text, mood, ms);
-                out = "{\"ok\":true}";
+                out = "{"ok":true}";
             } else if (path.startsWith("/hide")) {
                 ui.post(hideTask);
-                out = "{\"ok\":true}";
+                out = "{"ok":true}";
             } else {
-                out = "{\"ok\":true,\"port\":" + PORT + "}";
+                out = "{"ok":true,"port":" + PORT + "}";
             }
 
             byte[] b = out.getBytes(StandardCharsets.UTF_8);
             OutputStream os = sock.getOutputStream();
-            os.write(("HTTP/1.1 200 OK\r\n"
-                    + "Content-Type: application/json; charset=utf-8\r\n"
-                    + "Content-Length: " + b.length + "\r\n"
-                    + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            os.write(("HTTP/1.1 200 OK
+"
+                    + "Content-Type: application/json; charset=utf-8
+"
+                    + "Content-Length: " + b.length + "
+"
+                    + "Connection: close
+
+").getBytes(StandardCharsets.UTF_8));
             os.write(b);
             os.flush();
-        } catch (Exception ignored) {}
+            Log.i(TAG, "sent " + b.length + " bytes");
+        } catch (Throwable e) {
+            Log.e(TAG, "handle failed", e);
+        }
     }
 }

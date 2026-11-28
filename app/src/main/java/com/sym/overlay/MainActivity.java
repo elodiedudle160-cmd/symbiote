@@ -65,6 +65,12 @@ public class MainActivity extends Activity {
         });
         root.addView(test);
 
+        if (getIntent() != null && getIntent().getBooleanExtra("autostart", false)) {
+            startForegroundService(new Intent(this, OverlayService.class));
+            finish();
+            return;
+        }
+
         setContentView(root);
     }
 
