@@ -71,6 +71,19 @@ public class MainActivity extends Activity {
             return;
         }
 
+        Button batt = new Button(this);
+        batt.setText("4 · 允许后台常驻");
+        batt.setOnClickListener(v -> {
+            try {
+                Intent i = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(i);
+            } catch (Exception e) {
+                startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            }
+        });
+        root.addView(batt);
+
         setContentView(root);
     }
 

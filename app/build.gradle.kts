@@ -14,7 +14,23 @@ android {
         versionName = "0.1"
     }
 
+    signingConfigs {
+        if (rootProject.file("sym.jks").exists()) {
+            create("fixed") {
+                storeFile = rootProject.file("sym.jks")
+                storePassword = "symdev123"
+                keyAlias = "sym"
+                keyPassword = "symdev123"
+            }
+        }
+    }
+
     buildTypes {
+        getByName("debug") {
+            if (rootProject.file("sym.jks").exists()) {
+                signingConfig = signingConfigs.getByName("fixed")
+            }
+        }
         getByName("release") {
             isMinifyEnabled = false
         }

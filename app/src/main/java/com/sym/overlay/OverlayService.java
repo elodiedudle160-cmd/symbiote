@@ -37,7 +37,7 @@ import java.nio.charset.StandardCharsets;
 public class OverlayService extends Service {
 
     public static final int PORT = 8767;
-    private static final String CH = "sym_card";
+    private static final String CH = "sym_card_v2";
     private static final String TAG = "SymCard";
 
     private WindowManager wm;
@@ -96,7 +96,7 @@ public class OverlayService extends Service {
         NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel c = new NotificationChannel(CH, "共生体浮层",
-                    NotificationManager.IMPORTANCE_LOW);
+                    NotificationManager.IMPORTANCE_HIGH);
             c.setShowBadge(false);
             nm.createNotificationChannel(c);
         }

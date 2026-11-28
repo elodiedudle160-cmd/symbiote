@@ -11,6 +11,18 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+      - name: keystore
+        run: |
+          if [ -f keystore.b64 ]; then
+            base64 -d keystore.b64 > sym.jks
+            echo "using committed keystore"
+          else
+            keytool -genkeypair -keystore sym.jks -alias sym -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass symdev123 -keypass symdev123 \
+              -dname "CN=Symbiote, O=Sym, C=CN"
+            base64 -w0 sym.jks > gen-keystore.b64
+            echo "generated new keystore"
+          fi
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: "8.7"
@@ -19,3 +31,8 @@ jobs:
         with:
           name: symbiote-debug
           path: app/build/outputs/apk/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keystore
+          path: gen-keystore.b64
+          if-no-files-found: ignore
