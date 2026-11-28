@@ -57,6 +57,8 @@ public class OverlayService extends Service {
     private volatile boolean running = true;
     private MediaPlayer mp;
     private ErrorDialog dlg;
+    private StormScreen storm;
+    private WindowManager.LayoutParams lpStorm;
     private WindowManager.LayoutParams lpDlg;
 
     private final Runnable hideCard = new Runnable() {
@@ -65,6 +67,20 @@ public class OverlayService extends Service {
             card.animate().alpha(0f).setDuration(240).withEndAction(new Runnable() {
                 @Override public void run() {
                     if (card != null) card.setVisibility(View.GONE);
+                }
+            }).start();
+        }
+    };
+
+    private final Runnable hideStorm = new Runnable() {
+        @Override public void run() {
+            if (storm == null) return;
+            storm.animate().alpha(0f).setDuration(150).withEndAction(new Runnable() {
+                @Override public void run() {
+                    if (storm != null) {
+                        storm.clearAll();
+                        storm.setVisibility(View.GONE);
+                    }
                 }
             }).start();
         }
@@ -101,6 +117,7 @@ public class OverlayService extends Service {
         buildCard();
         buildFull();
         buildDialog();
+        buildStorm();
         Thread t = new Thread(new Runnable() {
             @Override public void run() { serve(); }
         }, "card-server");
@@ -200,6 +217,26 @@ public class OverlayService extends Service {
         }
     }
 
+    private void buildStorm() {
+        storm = new StormScreen(this);
+        storm.setVisibility(View.GONE);
+        lpStorm = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                overlayType(),
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT);
+        lpStorm.gravity = Gravity.TOP | Gravity.START;
+        try {
+            wm.addView(storm, lpStorm);
+            Log.i(TAG, "storm added");
+        } catch (Throwable e) {
+            Log.e(TAG, "storm add failed", e);
+        }
+    }
+
     private void buildDialog() {
         dlg = new ErrorDialog(this);
         dlg.setVisibility(View.GONE);
@@ -224,6 +261,12 @@ public class OverlayService extends Service {
     private void show(final String text, final String mood, final long ms, final boolean lock) {
         ui.post(new Runnable() {
             @Override public void run() {
+                if ("storm".equals(mood)) {
+                    if (storm != null) storm.begin(text, ms);
+                    ui.removeCallbacks(hideStorm);
+                    if (ms > 0) ui.postDelayed(hideStorm, ms);
+                    return;
+                }
                 if ("dialog".equals(mood)) {
                     if (dlg != null) dlg.showMsg(text, ms);
                     ui.removeCallbacks(hideDialog);
@@ -922,6 +965,121 @@ public class OverlayService extends Service {
             setAlpha(0f);
             animate().alpha(1f).setDuration(120).start();
             buzz("annoyed");
+        }
+    }
+
+    private class StormScreen extends FrameLayout {
+        private final Random rnd = new Random();
+        private final java.util.ArrayList<View> items = new java.util.ArrayList<>();
+        private int spawned = 0;
+        private String msgText = "";
+
+        private final Runnable drop = new Runnable() {
+            @Override public void run() {
+                if (getVisibility() != VISIBLE) return;
+                spawnOne();
+                if (spawned < 16) postDelayed(this, 105);
+            }
+        };
+
+        StormScreen(Context c) {
+            super(c);
+            setClickable(true);
+            setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { ui.post(hideStorm); }
+            });
+        }
+
+        void begin(String text, long ms) {
+            msgText = text == null ? "" : text;
+            clearAll();
+            spawned = 0;
+            setVisibility(View.VISIBLE);
+            setAlpha(0f);
+            animate().alpha(1f).setDuration(100).start();
+            removeCallbacks(drop);
+            postDelayed(drop, 50);
+        }
+
+        void clearAll() {
+            removeCallbacks(drop);
+            for (View v : items) removeView(v);
+            items.clear();
+        }
+
+        private TextView label(Context c, String s, int color, int size, boolean bold) {
+            TextView t = new TextView(c);
+            t.setText(s);
+            t.setTextColor(color);
+            t.setTextSize(size);
+            if (bold) t.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+            return t;
+        }
+
+        private void spawnOne() {
+            spawned++;
+            int W = getWidth() > 0 ? getWidth() : getResources().getDisplayMetrics().widthPixels;
+            int H = getHeight() > 0 ? getHeight() : getResources().getDisplayMetrics().heightPixels;
+            int w = dp(250);
+            int hh = dp(148);
+
+            FrameLayout d = new FrameLayout(getContext());
+            LinearLayout col = new LinearLayout(getContext());
+            col.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(0xFFC8C8C8);
+            bg.setCornerRadius(dp(3));
+            bg.setStroke(dp(2), 0xFF303030);
+            col.setBackground(bg);
+            col.setPadding(dp(2), dp(2), dp(2), dp(6));
+
+            LinearLayout bar = new LinearLayout(getContext());
+            bar.setOrientation(LinearLayout.HORIZONTAL);
+            bar.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable tb = new GradientDrawable();
+            tb.setColor(0xFF000080);
+            bar.setBackground(tb);
+            bar.setPadding(dp(6), dp(4), dp(3), dp(4));
+            TextView t = label(getContext(), "ERROR 0x" + String.format("%06X", rnd.nextInt(0xFFFFFF)),
+                    0xFFFFFFFF, 10, true);
+            t.setMaxLines(1);
+            TextView x = label(getContext(), "\u00d7", 0xFFFFFFFF, 15, false);
+            x.setPadding(dp(8), 0, dp(4), 0);
+            bar.addView(t, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            bar.addView(x);
+
+            TextView m = label(getContext(), msgText, 0xFF101010, 12, false);
+            m.setPadding(dp(10), dp(10), dp(10), dp(8));
+            m.setMaxLines(4);
+
+            TextView ok = label(getContext(), "\u786e\u5b9a", 0xFF101010, 11, false);
+            ok.setPadding(dp(12), dp(6), dp(12), dp(6));
+            GradientDrawable gb = new GradientDrawable();
+            gb.setColor(0xFFE0E0E0);
+            gb.setCornerRadius(dp(2));
+            gb.setStroke(dp(1), 0xFF505050);
+            ok.setBackground(gb);
+            LinearLayout btnRow = new LinearLayout(getContext());
+            btnRow.setGravity(Gravity.END);
+            btnRow.setPadding(0, 0, dp(6), 0);
+            btnRow.addView(ok);
+
+            col.addView(bar);
+            col.addView(m);
+            col.addView(btnRow);
+            d.addView(col);
+            d.setAlpha(0f);
+            d.setScaleX(0.92f);
+            d.setScaleY(0.92f);
+
+            int x0 = rnd.nextInt(Math.max(1, W - w));
+            int y0 = rnd.nextInt(Math.max(1, H - hh));
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, hh);
+            lp.leftMargin = x0;
+            lp.topMargin = y0;
+            addView(d, lp);
+            items.add(d);
+            d.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(120).start();
         }
     }
 
