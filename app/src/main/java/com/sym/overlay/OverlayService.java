@@ -293,7 +293,6 @@ public class OverlayService extends Service {
                 card.setVisibility(View.VISIBLE);
                 card.setAlpha(0f);
                 card.animate().alpha(1f).setDuration(160).start();
-                card.glitch();
                 buzz(mood);
                 if ("angry".equals(mood)) beep();
                 ui.removeCallbacks(hideCard);
@@ -526,18 +525,24 @@ public class OverlayService extends Service {
             else bg = 0xF0_0E_11_16;
             g.setColor(bg);
             g.setStroke(dp(1), stroke());
-            boolean heavy = "angry".equals(mood) || "error".equals(mood) || "storm".equals(mood);
-            if (heavy) { w.setBackground(g); } else { w.setBackground(null); }
+            w.setBackground(null);
             scan.setAlpha(0f);
-            if (heavy) { ghosts(true); }
-            else {
-                ghosts(false);
-                w.setShadowLayer(dp(5), 0, dp(1), 0xCC00122B);
-                typewrite(base);
+            ghosts(false);
+            w.setShadowLayer(dp(6), 0, dp(1), 0xCC000814);
+            if ("angry".equals(mood) || "error".equals(mood)) {
+                colA = 0xFF0A1030; colB = 0xFF6F8BFF; spd = 40;
+                w.setTextSize(reqSize > 0 ? reqSize : 19);
+                w.setShadowLayer(dp(10), 0, 0, 0x99000A2E);
+            } else if ("annoyed".equals(mood)) {
+                colA = 0xFF1B2A66; colB = 0xFFB0E0FF; spd = 55;
+            } else {
+                colA = 0xFF1E3A8A; colB = 0xFF9BE7FF; spd = 60;
             }
+            typewrite(base);
         }
 
         private Runnable tw;
+        private int colA = 0xFF1E3A8A, colB = 0xFF9BE7FF, spd = 60;
 
         private void ghosts(boolean on) {
             float a = on ? 1f : 0f;
@@ -555,10 +560,10 @@ public class OverlayService extends Service {
                     SpannableString sp = new SpannableString(vis);
                     for (int k = 0; k < n; k++) {
                         float f = n <= 1 ? 0f : (float) k / (n - 1);
-                        sp.setSpan(new ForegroundColorSpan(lerp(0xFF1E3A8A, 0xFF9BE7FF, f)), k, k + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        sp.setSpan(new ForegroundColorSpan(lerp(colA, colB, f)), k, k + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
                     w.setText(sp);
-                    if (i[0] < s2.length()) { i[0]++; h.postDelayed(tw, reqSpeed > 0 ? reqSpeed : 60); }
+                    if (i[0] < s2.length()) { i[0]++; h.postDelayed(tw, reqSpeed > 0 ? reqSpeed : spd); }
                 }
             };
             h.post(tw);
