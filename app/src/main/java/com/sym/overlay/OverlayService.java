@@ -663,8 +663,10 @@ public class OverlayService extends Service {
             col.addView(stack);
             addView(col);
             setOnTouchListener(new View.OnTouchListener() {
-                private int startY;\n                private int startX;
-                private int downY;\n                private int downX2;
+                private int startY;
+                private int startX;
+                private int downY;
+                private int downX2;
                 private boolean moved;
                 private long downT;
                 private long lastTap;
@@ -674,7 +676,8 @@ public class OverlayService extends Service {
                             startY = lpCard.y;
                             startX = lpCard.x;
                             downT = System.currentTimeMillis();
-                            downY = (int) e.getRawY();\n                            downX2 = (int) e.getRawX();
+                            downY = (int) e.getRawY();
+                            downX2 = (int) e.getRawX();
                             moved = false;
                             return true;
                         case MotionEvent.ACTION_MOVE: {
