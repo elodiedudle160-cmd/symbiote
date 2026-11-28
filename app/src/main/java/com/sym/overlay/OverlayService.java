@@ -965,8 +965,7 @@ public class OverlayService extends Service {
                             long now = System.currentTimeMillis();
                             if (now - lastTap < 320) {
                                 lastTap = 0;
-                                if (lt != null && lt.hold && refuseN < 2) { refuseN++; lt.refuse(); }
-                                else ui.post(hideCard);
+                                ui.post(hideCard);
                             } else {
                                 lastTap = now;
                             }
