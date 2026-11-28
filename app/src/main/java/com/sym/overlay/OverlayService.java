@@ -11,6 +11,9 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
 import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Handler;
@@ -518,11 +521,53 @@ public class OverlayService extends Service {
             else bg = 0xF0_0E_11_16;
             g.setColor(bg);
             g.setStroke(dp(1), stroke());
-            w.setBackground(g);
+            boolean heavy = "angry".equals(mood) || "error".equals(mood) || "storm".equals(mood);
+            if (heavy) { w.setBackground(g); } else { w.setBackground(null); }
             scan.setAlpha(0f);
+            if (heavy) { ghosts(true); }
+            else {
+                ghosts(false);
+                w.setShadowLayer(dp(5), 0, dp(1), 0xCC00122B);
+                typewrite(base);
+            }
+        }
+
+        private Runnable tw;
+
+        private void ghosts(boolean on) {
+            float a = on ? 1f : 0f;
+            g1.setAlpha(a); g2.setAlpha(a); r.setAlpha(a); c.setAlpha(a);
+        }
+
+        private void typewrite(final String src) {
+            h.removeCallbacks(tw);
+            final String s2 = src == null ? "" : src;
+            final int[] i = {0};
+            tw = new Runnable() {
+                @Override public void run() {
+                    int n = Math.min(i[0], s2.length());
+                    String vis = s2.substring(0, n);
+                    SpannableString sp = new SpannableString(vis);
+                    for (int k = 0; k < n; k++) {
+                        float f = n <= 1 ? 0f : (float) k / (n - 1);
+                        sp.setSpan(new ForegroundColorSpan(lerp(0xFF1E3A8A, 0xFF9BE7FF, f)), k, k + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    }
+                    w.setText(sp);
+                    if (i[0] < s2.length()) { i[0]++; h.postDelayed(tw, 60); }
+                }
+            };
+            h.post(tw);
+        }
+
+        private int lerp(int a, int b, float f) {
+            int rr = (int) (((a >> 16) & 0xFF) + ((((b >> 16) & 0xFF) - ((a >> 16) & 0xFF)) * f));
+            int gg = (int) (((a >> 8) & 0xFF) + ((((b >> 8) & 0xFF) - ((a >> 8) & 0xFF)) * f));
+            int bb = (int) ((a & 0xFF) + (((b & 0xFF) - (a & 0xFF)) * f));
+            return 0xFF000000 | (rr << 16) | (gg << 8) | bb;
         }
 
         void glitch() {
+            if (!("angry".equals(mood) || "error".equals(mood))) return;
             until = System.currentTimeMillis() + 2200;
             h.removeCallbacks(tick);
             h.post(tick);
