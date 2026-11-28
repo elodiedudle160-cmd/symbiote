@@ -261,6 +261,8 @@ public class OverlayService extends Service {
         }
     }
 
+    private int reqX = -999, reqY = -999, reqSize = 0, reqSpeed = 0;
+
     private void show(final String text, final String mood, final long ms, final boolean lock) {
         ui.post(new Runnable() {
             @Override public void run() {
@@ -285,6 +287,8 @@ public class OverlayService extends Service {
                     return;
                 }
                 if (card == null) return;
+                if (reqX != -999) card.setX(dp(reqX));
+                if (reqY != -999) card.setY(dp(reqY));
                 card.setMood(mood, text);
                 card.setVisibility(View.VISIBLE);
                 card.setAlpha(0f);
@@ -489,6 +493,7 @@ public class OverlayService extends Service {
             mood = m == null ? "calm" : m;
             base = text == null ? "" : text;
             tickN = 0;
+            if (reqSize > 0) { r.setTextSize(reqSize); c.setTextSize(reqSize); w.setTextSize(reqSize); g1.setTextSize(reqSize); g2.setTextSize(reqSize); }
             r.setText(base);
             c.setText(base);
             w.setText(base);
@@ -553,7 +558,7 @@ public class OverlayService extends Service {
                         sp.setSpan(new ForegroundColorSpan(lerp(0xFF1E3A8A, 0xFF9BE7FF, f)), k, k + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
                     w.setText(sp);
-                    if (i[0] < s2.length()) { i[0]++; h.postDelayed(tw, 60); }
+                    if (i[0] < s2.length()) { i[0]++; h.postDelayed(tw, reqSpeed > 0 ? reqSpeed : 60); }
                 }
             };
             h.post(tw);
@@ -1195,6 +1200,10 @@ public class OverlayService extends Service {
                     mood = o.optString("mood", "calm");
                     ms = o.optLong("ms", 4000);
                     lock = o.optBoolean("lock", false);
+                    reqX = o.optInt("x", -999);
+                    reqY = o.optInt("y", -999);
+                    reqSize = o.optInt("size", 0);
+                    reqSpeed = o.optInt("speed", 0);
                 } catch (Throwable e) {
                     Log.e(TAG, "bad json", e);
                 }
