@@ -26,7 +26,6 @@ import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetAddress;
@@ -67,7 +66,7 @@ public class OverlayService extends Service {
         buildCard();
         Thread t = new Thread(new Runnable() {
             @Override public void run() { serve(); }
-        });
+        }, "card-server");
         t.setDaemon(true);
         t.start();
     }
@@ -146,7 +145,10 @@ public class OverlayService extends Service {
         card.setOnTouchListener(new DragTouch());
         try {
             wm.addView(card, lp);
-        } catch (Exception ignored) {}
+            Log.i(TAG, "card view added");
+        } catch (Throwable e) {
+            Log.e(TAG, "addView failed", e);
+        }
     }
 
     private class DragTouch implements View.OnTouchListener {
@@ -218,7 +220,9 @@ public class OverlayService extends Service {
             else if ("annoyed".equals(mood)) pat = new long[]{0, 180, 90, 180};
             else pat = new long[]{0, 60};
             v.vibrate(VibrationEffect.createWaveform(pat, -1));
-        } catch (Exception ignored) {}
+        } catch (Throwable e) {
+            Log.e(TAG, "buzz failed", e);
+        }
     }
 
     private void serve() {
@@ -232,7 +236,7 @@ public class OverlayService extends Service {
                 final Socket s = ss.accept();
                 Thread t = new Thread(new Runnable() {
                     @Override public void run() { handle(s); }
-                }, "card-" + s.getPort());
+                }, "card-req");
                 t.setDaemon(true);
                 t.start();
             }
@@ -246,18 +250,17 @@ public class OverlayService extends Service {
     private void handle(Socket s) {
         try (Socket sock = s) {
             BufferedInputStream in = new BufferedInputStream(sock.getInputStream());
-            StringBuilder sb = new StringBuilder();
+            ByteArrayOutputStream hb = new ByteArrayOutputStream();
             int c;
             while ((c = in.read()) != -1) {
-                sb.append((char) c);
-                int n = sb.length();
-                if (n >= 4 && sb.charAt(n - 4) == 13 && sb.charAt(n - 3) == 10
-                        && sb.charAt(n - 2) == 13 && sb.charAt(n - 1) == 10) break;
+                hb.write(c);
+                byte[] a = hb.toByteArray();
+                int n = a.length;
+                if (n >= 4 && a[n - 4] == 13 && a[n - 3] == 10 && a[n - 2] == 13 && a[n - 1] == 10) break;
                 if (n > 16384) break;
             }
-            String head = sb.toString();
-            String[] lines = head.split("
-");
+            String head = new String(hb.toByteArray(), StandardCharsets.UTF_8);
+            String[] lines = head.split("\r\n");
             String req = lines.length > 0 ? lines[0] : "";
             int len = 0;
             for (String h : lines) {
@@ -275,7 +278,7 @@ public class OverlayService extends Service {
             String path = "/";
             String[] parts = req.split(" ");
             if (parts.length > 1) path = parts[1];
-            Log.i(TAG, "req " + req + " bodyLen=" + off);
+            Log.i(TAG, "req=" + req + " len=" + off);
 
             String out;
             if (path.startsWith("/say")) {
@@ -287,29 +290,24 @@ public class OverlayService extends Service {
                     text = o.optString("text", "");
                     mood = o.optString("mood", "calm");
                     ms = o.optLong("ms", 4000);
-                } catch (Exception e) {
+                } catch (Throwable e) {
                     Log.e(TAG, "bad json", e);
                 }
                 if (!text.isEmpty()) show(text, mood, ms);
-                out = "{"ok":true}";
+                out = "{\"ok\":true}";
             } else if (path.startsWith("/hide")) {
                 ui.post(hideTask);
-                out = "{"ok":true}";
+                out = "{\"ok\":true}";
             } else {
-                out = "{"ok":true,"port":" + PORT + "}";
+                out = "{\"ok\":true,\"port\":" + PORT + "}";
             }
 
             byte[] b = out.getBytes(StandardCharsets.UTF_8);
             OutputStream os = sock.getOutputStream();
-            os.write(("HTTP/1.1 200 OK
-"
-                    + "Content-Type: application/json; charset=utf-8
-"
-                    + "Content-Length: " + b.length + "
-"
-                    + "Connection: close
-
-").getBytes(StandardCharsets.UTF_8));
+            os.write(("HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: application/json; charset=utf-8\r\n"
+                    + "Content-Length: " + b.length + "\r\n"
+                    + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
             os.write(b);
             os.flush();
             Log.i(TAG, "sent " + b.length + " bytes");
