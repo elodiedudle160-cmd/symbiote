@@ -269,13 +269,38 @@ public class OverlayService extends Service {
                     }
                 });
                 inBox.addView(spk);
+                TextView cls = new TextView(this);
+                cls.setText("\u00d7");
+                cls.setTextColor(0x99CFEFFF);
+                cls.setTextSize(18);
+                cls.setPadding(dp(8), dp(2), dp(12), dp(2));
+                cls.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { hideInput(); }
+                });
+                inBox.addView(cls);
                 lpInput = new WindowManager.LayoutParams(
                         WindowManager.LayoutParams.MATCH_PARENT,
                         WindowManager.LayoutParams.WRAP_CONTENT,
                         overlayType(),
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
                         PixelFormat.TRANSLUCENT);
                 lpInput.gravity = Gravity.BOTTOM;
+                inBox.setOnTouchListener(new View.OnTouchListener() {
+                    @Override public boolean onTouch(View v, MotionEvent e) {
+                        if (e.getAction() == MotionEvent.ACTION_OUTSIDE) { hideInput(); return true; }
+                        return false;
+                    }
+                });
+                inEdit.setOnKeyListener(new View.OnKeyListener() {
+                    @Override public boolean onKey(View v, int code, android.view.KeyEvent ev) {
+                        if (code == android.view.KeyEvent.KEYCODE_BACK && ev.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                            hideInput();
+                            return true;
+                        }
+                        return false;
+                    }
+                });
                 lpInput.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                         | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE;
             }
@@ -317,6 +342,7 @@ public class OverlayService extends Service {
                 WindowManager.LayoutParams.WRAP_CONTENT,
                 overlayType(),
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
                         | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                 PixelFormat.TRANSLUCENT);
@@ -494,6 +520,17 @@ public class OverlayService extends Service {
         private int enterMs = 220, exitMs = 420, stagger = 16, speedMs = 65;
         private float jAmp = 0, jFreq = 0, brAmp = 0, brPeriod = 6000, tiltDeg = 0;
         private boolean italic = false;
+        Runnable onLayout;
+
+        int needW() {
+            int mx = 0;
+            for (int i = 0; i < pos.size(); i++) {
+                float[] q = pos.get(i);
+                int r = (int) (q[0] + q[2]);
+                if (r > mx) mx = r;
+            }
+            return mx;
+        }
 
         LiveText(Context c) { super(c); pt.setSubpixelText(true); }
 
@@ -601,6 +638,7 @@ public class OverlayService extends Service {
                 x += cw;
             }
             requestLayout(); invalidate();
+            if (onLayout != null) onLayout.run();
         }
 
         @Override protected void onMeasure(int wSpec, int hSpec) {
@@ -903,6 +941,17 @@ public class OverlayService extends Service {
             if (lt != null) {
                 lt.setVisibility(View.VISIBLE);
                 int dsz = reqSize > 0 ? reqSize : (("angry".equals(mood) || "error".equals(mood)) ? 19 : 15);
+                lt.onLayout = new Runnable() {
+                    @Override public void run() {
+                        try {
+                            int w = card.lt.needW() + dp(10);
+                            if (w > dp(80) && Math.abs(w - lpCard.width) > dp(4)) {
+                                lpCard.width = w;
+                                wm.updateViewLayout(card, lpCard);
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+                };
                 lt.start(reqScript, reqStyle, base, reqHold);
             }
         }
