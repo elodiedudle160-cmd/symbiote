@@ -1633,6 +1633,27 @@ public class OverlayService extends Service {
                 }
                 if (!text.isEmpty()) show(text, mood, ms, lock);
                 out = "{\"ok\":true}";
+            } else if (path.startsWith("/dump")) {
+                org.json.JSONArray ns = A11y.I == null ? new org.json.JSONArray() : A11y.I.dump();
+                out = "{\"ok\":" + (A11y.I != null) + ",\"nodes\":" + ns.toString() + "}";
+            } else if (path.startsWith("/drag")) {
+                int x1 = 0, y1 = 0, x2 = 0, y2 = 0, ms = 600;
+                try {
+                    JSONObject o = new JSONObject(body.isEmpty() ? "{}" : body);
+                    x1 = o.optInt("x1"); y1 = o.optInt("y1");
+                    x2 = o.optInt("x2"); y2 = o.optInt("y2");
+                    ms = o.optInt("ms", 600);
+                } catch (Throwable ignored) {}
+                boolean ok = A11y.I != null && A11y.I.drag(x1, y1, x2, y2, ms);
+                out = "{\"ok\":" + ok + "}";
+            } else if (path.startsWith("/tap")) {
+                int tx = 0, ty = 0;
+                try {
+                    JSONObject o = new JSONObject(body.isEmpty() ? "{}" : body);
+                    tx = o.optInt("x"); ty = o.optInt("y");
+                } catch (Throwable ignored) {}
+                boolean ok = A11y.I != null && A11y.I.tap(tx, ty);
+                out = "{\"ok\":" + ok + "}";
             } else if (path.startsWith("/error")) {
                 show("", "error", 12000, true);
                 out = "{\"ok\":true}";
