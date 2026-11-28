@@ -182,6 +182,120 @@ public class OverlayService extends Service {
         startForeground(1, n);
     }
 
+    private LinearLayout inBox;
+    private android.widget.EditText inEdit;
+    private WindowManager.LayoutParams lpInput;
+    private boolean voiceOn = true;
+
+    private void post(final String path, final String json) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:8768" + path).openConnection();
+                    c.setRequestMethod("POST");
+                    c.setDoOutput(true);
+                    c.setRequestProperty("Content-Type", "application/json");
+                    byte[] bb = json.getBytes("UTF-8");
+                    c.setFixedLengthStreamingMode(bb.length);
+                    c.getOutputStream().write(bb);
+                    c.getOutputStream().flush();
+                    c.getInputStream().close();
+                } catch (Throwable ignored) {}
+            }
+        }).start();
+    }
+
+    private String esc(String v) {
+        StringBuilder o = new StringBuilder();
+        for (int i = 0; i < v.length(); i++) {
+            char ch = v.charAt(i);
+            if (ch == 0x22) o.append("\u0022");
+            else if (ch == 0x5c) o.append("\u005c");
+            else if (ch < 0x20) o.append(' ');
+            else o.append(ch);
+        }
+        return o.toString();
+    }
+
+    private void ackSeen() { post("/ack", "{}"); }
+
+    private void toggleVoice() {
+        voiceOn = !voiceOn;
+        post("/voice", "{\"on\":" + voiceOn + "}");
+    }
+
+    private void hideInput() {
+        if (inBox == null) return;
+        try { wm.removeView(inBox); } catch (Throwable ignored) {}
+    }
+
+    private void showInput() {
+        try {
+            if (inBox == null) {
+                inBox = new LinearLayout(this);
+                inBox.setOrientation(LinearLayout.HORIZONTAL);
+                inBox.setPadding(dp(12), dp(8), dp(8), dp(8));
+                GradientDrawable bg = new GradientDrawable();
+                bg.setCornerRadius(dp(16));
+                bg.setColor(0xF20A1020);
+                bg.setStroke(dp(1), 0x553F7BFF);
+                inBox.setBackground(bg);
+                inEdit = new android.widget.EditText(this);
+                inEdit.setHint("\u56de\u4ed6\u4e00\u53e5");
+                inEdit.setHintTextColor(0x669BE7FF);
+                inEdit.setTextColor(0xFFCFEFFF);
+                inEdit.setTextSize(15);
+                inEdit.setSingleLine(true);
+                inEdit.setBackground(null);
+                LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                inBox.addView(inEdit, ep);
+                TextView snd = new TextView(this);
+                snd.setText("\u53d1\u9001");
+                snd.setTextColor(0xFF6FD0FF);
+                snd.setTextSize(15);
+                snd.setPadding(dp(10), dp(6), dp(10), dp(6));
+                snd.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { sendReply(); }
+                });
+                inBox.addView(snd);
+                TextView spk = new TextView(this);
+                spk.setText("\uD83D\uDD0A");
+                spk.setTextSize(17);
+                spk.setPadding(dp(6), dp(4), dp(10), dp(4));
+                spk.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        toggleVoice();
+                        ((TextView) v).setText(voiceOn ? "\uD83D\uDD0A" : "\uD83D\uDD07");
+                    }
+                });
+                inBox.addView(spk);
+                lpInput = new WindowManager.LayoutParams(
+                        WindowManager.LayoutParams.MATCH_PARENT,
+                        WindowManager.LayoutParams.WRAP_CONTENT,
+                        overlayType(),
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                        PixelFormat.TRANSLUCENT);
+                lpInput.gravity = Gravity.BOTTOM;
+                lpInput.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                        | WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE;
+            }
+            try { wm.addView(inBox, lpInput); } catch (Throwable ignored) {}
+            inEdit.requestFocus();
+            android.view.inputmethod.InputMethodManager imm =
+                    (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(inEdit, 0);
+        } catch (Throwable ignored) {}
+    }
+
+    private void sendReply() {
+        if (inEdit == null) return;
+        String t = inEdit.getText().toString().trim();
+        inEdit.setText("");
+        hideInput();
+        if (t.isEmpty()) return;
+        post("/say", "{\"text\":\"" + esc(t) + "\"}");
+    }
+
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
 
     private int dp(int v) {
@@ -665,43 +779,44 @@ public class OverlayService extends Service {
             col.addView(stack);
             addView(col);
             setOnTouchListener(new View.OnTouchListener() {
-                private int startY;
-                private int startX;
-                private int downY;
-                private int downX2;
-                private boolean moved;
-                private long downT;
+                private int startY, startX, downY, downX2;
+                private boolean moved, longFired;
                 private long lastTap;
+                private final Runnable press = new Runnable() {
+                    @Override public void run() { longFired = true; ackSeen(); }
+                };
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     switch (e.getActionMasked()) {
                         case MotionEvent.ACTION_DOWN:
                             startY = lpCard.y;
                             startX = lpCard.x;
-                            downT = System.currentTimeMillis();
                             downY = (int) e.getRawY();
                             downX2 = (int) e.getRawX();
                             moved = false;
+                            longFired = false;
+                            ui.removeCallbacks(press);
+                            ui.postDelayed(press, 640);
                             return true;
                         case MotionEvent.ACTION_MOVE: {
                             int d = (int) e.getRawY() - downY;
-                            int dx2 = (int) e.getRawX() - downX2;
-                            if (Math.abs(d) > dp(6) || Math.abs(dx2) > dp(6)) moved = true;
+                            int ddx = (int) e.getRawX() - downX2;
+                            if (Math.abs(d) > dp(6) || Math.abs(ddx) > dp(6)) { moved = true; ui.removeCallbacks(press); }
                             lpCard.y = startY + d;
-                            lpCard.x = startX + dx2;
+                            lpCard.x = startX + ddx;
                             try { wm.updateViewLayout(v, lpCard); } catch (Exception ignored) {}
                             return true;
                         }
                         case MotionEvent.ACTION_UP:
-                            if (!moved) {
-                                long now = System.currentTimeMillis();
-                                if (now - lastTap < 340) {
-                                    lastTap = 0;
-                                    if (lt != null && lt.hold) lt.refuse();
-                                    else ui.post(hideCard);
-                                } else {
-                                    lastTap = now;
-                                    if (lt != null && lt.getVisibility() == View.VISIBLE && !lt.hold) lt.scatter();
-                                }
+                        case MotionEvent.ACTION_CANCEL:
+                            ui.removeCallbacks(press);
+                            if (moved || longFired) return true;
+                            long now = System.currentTimeMillis();
+                            if (now - lastTap < 320) {
+                                lastTap = 0;
+                                if (lt != null && lt.hold) lt.refuse(); else ui.post(hideCard);
+                            } else {
+                                lastTap = now;
+                                showInput();
                             }
                             return true;
                     }
