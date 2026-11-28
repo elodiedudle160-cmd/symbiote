@@ -66,14 +66,26 @@ public class OverlayService extends Service {
     private WindowManager.LayoutParams lpStorm;
     private WindowManager.LayoutParams lpDlg;
 
-    private final Runnable hideCard = new Runnable() {
+    private final Runnable realHide = new Runnable() {
         @Override public void run() {
             if (card == null) return;
-            card.animate().alpha(0f).setDuration(240).withEndAction(new Runnable() {
+            card.animate().alpha(0f).setDuration(200).withEndAction(new Runnable() {
                 @Override public void run() {
                     if (card != null) card.setVisibility(View.GONE);
                 }
             }).start();
+        }
+    };
+
+    private final Runnable hideCard = new Runnable() {
+        @Override public void run() {
+            if (card == null) return;
+            if (card.lt != null && card.lt.getVisibility() == View.VISIBLE) {
+                card.lt.beginSink();
+                ui.postDelayed(realHide, 820);
+            } else {
+                realHide.run();
+            }
         }
     };
 
@@ -264,6 +276,7 @@ public class OverlayService extends Service {
     }
 
     private int reqX = -999, reqY = -999, reqSize = 0, reqSpeed = 0;
+    private java.util.ArrayList<String> reqScript = null;
 
     private void show(final String text, final String mood, final long ms, final boolean lock) {
         ui.post(new Runnable() {
@@ -289,8 +302,10 @@ public class OverlayService extends Service {
                     return;
                 }
                 if (card == null) return;
-                if (reqX != -999) card.setX(dp(reqX));
-                if (reqY != -999) card.setY(dp(reqY));
+                lpCard.width = Math.max(dp(240), getResources().getDisplayMetrics().widthPixels);
+                lpCard.x = 0;
+                if (reqY != -999) lpCard.y = dp(reqY);
+                try { wm.updateViewLayout(card, lpCard); } catch (Throwable ignored) {}
                 card.setMood(mood, text);
                 card.setVisibility(View.VISIBLE);
                 card.setAlpha(0f);
@@ -338,32 +353,150 @@ public class OverlayService extends Service {
 
     private class LiveText extends View {
         private final Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private String txt = "";
-        private int cA = 0xFF1240A8, cB = 0xFF9BE7FF, style = 0, speedMs = 60;
-        private float amp = 2f;
-        private long t0 = 0;
-        private boolean live = false;
+        private final java.util.ArrayList<String> ops = new java.util.ArrayList<String>();
+        private final StringBuilder sb = new StringBuilder();
+        private final java.util.ArrayList<Long> born = new java.util.ArrayList<Long>();
+        private final java.util.ArrayList<float[]> pos = new java.util.ArrayList<float[]>();
+        private final java.util.ArrayList<float[]> scv = new java.util.ArrayList<float[]>();
+        private int style, colA, colB, speed, bIdx;
+        private float amp;
+        private String body;
+        private int bodyOp = -1;
+        private boolean live, playing;
+        private long t0, exitStart = -1, scT = -1;
+        private int curOp;
 
         LiveText(Context c) {
             super(c);
             pt.setSubpixelText(true);
-            pt.setTextSize(dp(15));
         }
 
-        void start(String s, String mood, int sizeDp, int speed) {
-            txt = s == null ? "" : s;
-            t0 = System.currentTimeMillis();
-            if ("angry".equals(mood) || "error".equals(mood)) { style = 2; amp = 3.6f; cA = 0xFF0A1A4A; cB = 0xFF3F7BFF; }
-            else if ("annoyed".equals(mood)) { style = 1; amp = 2.6f; cA = 0xFF0F2C6E; cB = 0xFFA8E4FF; }
-            else { style = 0; amp = 2.0f; cA = 0xFF1240A8; cB = 0xFF9BE7FF; }
-            speedMs = speed > 0 ? speed : (style == 2 ? 40 : 60);
-            pt.setTextSize(dp(sizeDp));
+        void start(String text, java.util.ArrayList<String> script, String mood, int sizeDp, int spd) {
+            ops.clear();
+            if (script != null && !script.isEmpty()) ops.addAll(script);
+            else ops.add("T:" + (text == null ? "" : text));
+            sb.setLength(0); born.clear(); pos.clear(); scv.clear();
+            if ("angry".equals(mood) || "error".equals(mood)) { style = 2; amp = 1.3f; colA = 0xFF0A1A4A; colB = 0xFF3F7BFF; }
+            else if ("annoyed".equals(mood)) { style = 1; amp = 0.45f; colA = 0xFF0F2C6E; colB = 0xFFA8E4FF; }
+            else if ("urgent".equals(mood)) { style = 3; amp = 0f; colA = 0xFF0B2A66; colB = 0xFF7FD0FF; }
+            else { style = 0; amp = 0f; colA = 0xFF1240A8; colB = 0xFF9BE7FF; }
+            speed = spd > 0 ? spd : (style == 2 ? 40 : 65);
+            pt.setTextSize(dp(sizeDp <= 0 ? (style == 2 ? 19 : 15) : sizeDp));
             pt.setFakeBoldText(style == 2);
             pt.setShadowLayer(dp(style == 2 ? 9 : 5), 0, dp(1), 0xCC00122B);
-            live = true;
-            requestLayout();
+            curOp = 0; body = null; bodyOp = -1; bIdx = 0; exitStart = -1; scT = -1;
+            t0 = System.currentTimeMillis(); live = true; playing = true;
+            layoutChars();
+            h.post(player);
+        }
+
+        private final Runnable player = new Runnable() {
+            @Override public void run() {
+                if (!playing) return;
+                if (curOp >= ops.size()) { playing = false; return; }
+                String op = ops.get(curOp);
+                if (op.startsWith("P:")) {
+                    long w = 0;
+                    try { w = Long.parseLong(op.substring(2)); } catch (Throwable ignored) {}
+                    curOp++; h.postDelayed(player, Math.max(16, w)); return;
+                }
+                if (op.startsWith("B:")) {
+                    int n = 1;
+                    try { n = Integer.parseInt(op.substring(2)); } catch (Throwable ignored) {}
+                    for (int i = 0; i < n && sb.length() > 0; i++) { sb.deleteCharAt(sb.length() - 1); if (!born.isEmpty()) born.remove(born.size() - 1); }
+                    curOp++; layoutChars(); h.postDelayed(player, speed); return;
+                }
+                if (bodyOp != curOp) { bodyOp = curOp; body = op.startsWith("T:") ? op.substring(2) : op; bIdx = 0; }
+                if (bIdx < body.length()) {
+                    sb.append(body.charAt(bIdx)); born.add(System.currentTimeMillis()); bIdx++;
+                    layoutChars(); h.postDelayed(player, speed); return;
+                }
+                curOp++; body = null; bodyOp = -1; bIdx = 0; h.post(player);
+            }
+        };
+
+        void scatter() {
+            scT = System.currentTimeMillis();
+            scv.clear();
+            java.util.Random r = new java.util.Random();
+            for (int i = 0; i < sb.length(); i++) scv.add(new float[]{ (r.nextFloat() - 0.5f) * 70f, (r.nextFloat() - 0.5f) * 52f });
             invalidate();
             postInvalidateOnAnimation();
+        }
+
+        void beginSink() {
+            if (exitStart < 0) exitStart = System.currentTimeMillis();
+            invalidate();
+            postInvalidateOnAnimation();
+        }
+
+        private void layoutChars() {
+            int vw = getWidth();
+            if (vw <= 0) vw = getResources().getDisplayMetrics().widthPixels;
+            float lineH = pt.getTextSize() * 1.4f;
+            float x = dp(4), y = pt.getTextSize();
+            pos.clear();
+            for (int i = 0; i < sb.length(); i++) {
+                String ch = sb.substring(i, i + 1);
+                float cw = pt.measureText(ch);
+                if (x + cw > vw - dp(2)) { x = dp(4); y += lineH; }
+                pos.add(new float[]{x, y, cw});
+                x += cw;
+            }
+            requestLayout();
+            invalidate();
+        }
+
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            int wd = MeasureSpec.getSize(wSpec);
+            float hh = pt.getTextSize() * 1.6f;
+            if (!pos.isEmpty()) hh = pos.get(pos.size() - 1)[1] + pt.getTextSize() * 0.5f;
+            setMeasuredDimension(wd, (int) (hh + dp(10)));
+        }
+
+        @Override protected void onDraw(Canvas cv) {
+            super.onDraw(cv);
+            if (!live) return;
+            long now = System.currentTimeMillis();
+            float scE = 0f;
+            if (scT > 0) {
+                float k = (now - scT) / 280f;
+                if (k >= 1f) scT = -1; else scE = (float) Math.sin(Math.PI * k);
+            }
+            int n = pos.size();
+            for (int i = 0; i < n && i < born.size(); i++) {
+                float[] p = pos.get(i);
+                long age = now - born.get(i);
+                float eK = Math.min(1f, age / (style == 2 ? 170f : 200f));
+                float e = (float) (1 - Math.pow(1 - eK, 3));
+                float dx = 0, dy = 0, alpha = 1f;
+                if (style == 2) dy = (1 - e) * dp(-30);
+                else if (style == 3) dx = (1 - e) * dp(34);
+                else dy = (1 - e) * dp(5);
+                float tt = age / 1000f;
+                if (style == 1) {
+                    dy += (float) Math.sin(tt * 2.1 + i * 0.7) * amp * dp(1);
+                    if (i >= n - 2) dy += dp(1) * (float) Math.min(1, tt);
+                } else if (style == 2) {
+                    dy += (float) Math.sin(tt * 5.2 + i * 1.3) * amp * dp(1);
+                } else if (style == 3) {
+                    dx += dp(6) * tt * tt;
+                }
+                if (scT > 0 && i < scv.size()) { dx += scv.get(i)[0] * scE; dy += scv.get(i)[1] * scE; }
+                if (exitStart > 0) {
+                    float d = (now - exitStart - (n - 1 - i) * 16f) / 420f;
+                    if (d > 0) { float dd = Math.min(1f, d); dy += dd * dp(26); alpha = 1f - dd; }
+                }
+                if (alpha <= 0.02f) continue;
+                pt.setColor(lerp(cA, colB, n > 1 ? (float) i / (n - 1) : 0f));
+                pt.setAlpha((int) (255 * alpha * Math.min(1f, eK * 1.6f)));
+                cv.save();
+                cv.translate(p[0] + dx, p[1] + dy);
+                if (style == 2) cv.rotate((float) Math.sin(tt * 4.4 + i) * 1.1f * e);
+                cv.drawText(sb.substring(i, i + 1), 0, 0, pt);
+                cv.restore();
+            }
+            if (getVisibility() == VISIBLE) postInvalidateOnAnimation();
         }
 
         private int lerp(int a, int b, float f) {
@@ -371,51 +504,6 @@ public class OverlayService extends Service {
             int gg = (int) (((a >> 8) & 0xFF) + ((((b >> 8) & 0xFF) - ((a >> 8) & 0xFF)) * f));
             int bb = (int) ((a & 0xFF) + (((b & 0xFF) - (a & 0xFF)) * f));
             return 0xFF000000 | (rr << 16) | (gg << 8) | bb;
-        }
-
-        @Override protected void onMeasure(int wSpec, int hSpec) {
-            float sum = 0;
-            for (int i = 0; i < txt.length(); i++) sum += pt.measureText(txt, i, i + 1);
-            int wd = (int) (sum + dp(26));
-            int ht = (int) (pt.getTextSize() * 1.9f + dp(16));
-            int maxW = MeasureSpec.getSize(wSpec);
-            if (maxW > 0 && wd > maxW) wd = maxW;
-            setMeasuredDimension(wd, ht);
-        }
-
-        @Override protected void onDraw(Canvas cv) {
-            super.onDraw(cv);
-            if (!live || txt.isEmpty()) return;
-            long el = System.currentTimeMillis() - t0;
-            int n = txt.length();
-            float by = pt.getTextSize();
-            float x = dp(10);
-            float limit = getWidth() - dp(12);
-            for (int i = 0; i < n; i++) {
-                String ch = txt.substring(i, i + 1);
-                float cw = pt.measureText(ch);
-                if (x + cw > limit) { x = dp(10); by += pt.getTextSize() * 1.35f; }
-                float k = (el - i * (float) speedMs) / (style == 2 ? 150f : 230f);
-                if (k < 0f) k = 0f;
-                if (k > 1f) k = 1f;
-                if (k <= 0f) { x += cw; continue; }
-                float e = (float) (1 - Math.pow(1 - k, 3));
-                float ph = i * 1.9f;
-                float tt = el / 1000f;
-                float wx = (float) Math.sin(tt * (style == 2 ? 7.5f : 2.3f) + ph) * amp * e;
-                float wy = (float) Math.cos(tt * (style == 2 ? 6.2f : 1.9f) + ph * 1.4f) * amp * 0.65f * e;
-                float rot = (float) Math.sin(tt * (style == 2 ? 5.5f : 1.6f) + ph) * (style == 2 ? 3.4f : 1.3f) * e;
-                float entY = (1f - e) * (style == 2 ? dp(-22) : dp(16));
-                pt.setColor(lerp(cA, cB, n > 1 ? (float) i / (n - 1) : 0f));
-                pt.setAlpha((int) (255 * Math.min(1f, k * 1.7f)));
-                cv.save();
-                cv.translate(x + dp(Math.round(wx)) + dp(Math.round(wy)), by + entY);
-                cv.rotate(rot);
-                cv.drawText(ch, 0, 0, pt);
-                cv.restore();
-                x += cw;
-            }
-            if (getVisibility() == VISIBLE) postInvalidateOnAnimation();
         }
     }
 
@@ -495,7 +583,7 @@ public class OverlayService extends Service {
             setClickable(true);
             LinearLayout col = new LinearLayout(ctx);
             col.setOrientation(LinearLayout.VERTICAL);
-            col.setPadding(dp(16), dp(12), dp(16), dp(12));
+            col.setPadding(dp(2), dp(6), dp(2), dp(6));
             g1 = mkText(0x88FFFFFF, 15);
             g2 = mkText(0x88FFFFFF, 15);
             r = mkText(0xFFFFFFFF, 15);
@@ -520,10 +608,12 @@ public class OverlayService extends Service {
                 private int startY;
                 private int downY;
                 private boolean moved;
+                private long downT;
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     switch (e.getActionMasked()) {
                         case MotionEvent.ACTION_DOWN:
                             startY = lpCard.y;
+                            downT = System.currentTimeMillis();
                             downY = (int) e.getRawY();
                             moved = false;
                             return true;
@@ -535,7 +625,11 @@ public class OverlayService extends Service {
                             return true;
                         }
                         case MotionEvent.ACTION_UP:
-                            if (!moved) ui.post(hideCard);
+                            if (!moved) {
+                                long held = System.currentTimeMillis() - downT;
+                                if (held > 600) ui.post(hideCard);
+                                else if (lt != null) lt.scatter();
+                            }
                             return true;
                     }
                     return false;
@@ -621,7 +715,7 @@ public class OverlayService extends Service {
             if (lt != null) {
                 lt.setVisibility(View.VISIBLE);
                 int dsz = reqSize > 0 ? reqSize : (("angry".equals(mood) || "error".equals(mood)) ? 19 : 15);
-                lt.start(base, mood, dsz, reqSpeed);
+                lt.start(base, reqScript, mood, reqSize, reqSpeed);
             }
         }
 
@@ -1293,6 +1387,8 @@ public class OverlayService extends Service {
                     reqY = o.optInt("y", -999);
                     reqSize = o.optInt("size", 0);
                     reqSpeed = o.optInt("speed", 0);
+                    reqScript = null;
+                    try { org.json.JSONArray sa = o.optJSONArray("script"); if (sa != null) { reqScript = new java.util.ArrayList<String>(); for (int si = 0; si < sa.length(); si++) reqScript.add(sa.optString(si, "")); } } catch (Throwable ignored) {}
                 } catch (Throwable e) {
                     Log.e(TAG, "bad json", e);
                 }
