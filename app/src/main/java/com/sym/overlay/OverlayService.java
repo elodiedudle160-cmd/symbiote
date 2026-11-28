@@ -182,6 +182,8 @@ public class OverlayService extends Service {
         startForeground(1, n);
     }
 
+    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
