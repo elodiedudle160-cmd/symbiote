@@ -1768,6 +1768,8 @@ public class OverlayService extends Service {
                 System.arraycopy(bb, 0, audio, 0, off);
                 if (off > 44) playBytes(audio);
                 out = "{\"ok\":true}";
+            } else if (path.startsWith("/notifs")) {
+                out = NotifSvc.dumpJson();
             } else if (path.startsWith("/hide")) {
                 ui.post(hideCard);
                 ui.post(hideFull);
