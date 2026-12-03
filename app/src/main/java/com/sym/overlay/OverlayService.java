@@ -1108,7 +1108,9 @@ public class OverlayService extends Service {
                 int dsz = reqSize > 0 ? reqSize : (savedSize > 0 ? savedSize : (("angry".equals(mood) || "error".equals(mood)) ? 19 : 26));
                 lt.onLayout = null;
                 refuseN = 0;
-                org.json.JSONObject st2 = reqStyle == null ? new org.json.JSONObject() : new org.json.JSONObject(reqStyle.toString());
+                org.json.JSONObject st2;
+                try { st2 = reqStyle == null ? new org.json.JSONObject() : new org.json.JSONObject(reqStyle.toString()); }
+                catch (Throwable ignored) { st2 = new org.json.JSONObject(); }
                 try { st2.put("size", dsz); } catch (Throwable ignored) {}
                 lt.start(reqScript, st2, base, reqHold);
             }
