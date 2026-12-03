@@ -981,9 +981,9 @@ public class OverlayService extends Service {
                     @Override public void run() { longFired = true; showInput(); }
                 };
                 @Override public boolean onTouch(View v, MotionEvent e) {
+                    sgd.onTouchEvent(e);
                     switch (e.getActionMasked()) {
                         case MotionEvent.ACTION_DOWN:
-                            sgd.onTouchEvent(e);
                             startY = lpCard.y;
                             startX = lpCard.x;
                             downY = (int) e.getRawY();
@@ -994,7 +994,6 @@ public class OverlayService extends Service {
                             ui.postDelayed(press, 640);
                             return true;
                         case MotionEvent.ACTION_MOVE: {
-                            sgd.onTouchEvent(e);
                             if (sgd.isInProgress()) { moved = true; ui.removeCallbacks(press); return true; }
                             int d = (int) e.getRawY() - downY;
                             int ddx = (int) e.getRawX() - downX2;
