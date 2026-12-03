@@ -581,6 +581,12 @@ public class OverlayService extends Service {
                     lpCard.x = dp(sx);
                     lpCard.y = dp(sy);
                 }
+                int _sw = getResources().getDisplayMetrics().widthPixels;
+                int _sh = getResources().getDisplayMetrics().heightPixels;
+                if (lpCard.x < 0) lpCard.x = 0;
+                if (lpCard.y < dp(70)) lpCard.y = dp(70);
+                if (lpCard.x > _sw - dp(140)) lpCard.x = _sw - dp(140);
+                if (lpCard.y > _sh - dp(220)) lpCard.y = _sh - dp(220);
                 lpCard.width = mw > 0 ? dp(mw) : Math.max(dp(120), scrW - dp(sx) - dp(4));
                 try { wm.updateViewLayout(card, lpCard); } catch (Throwable ignored) {}
                 card.setMood(mood, text);
