@@ -926,34 +926,32 @@ public class OverlayService extends Service {
             }
         };
 
-        private float scAcc = 1f;
+        private float scBase = 0f, scAcc = 1f;
+        private int scShown = 0;
         private final ScaleGestureDetector sgd = new ScaleGestureDetector(getContext(), new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScaleBegin(ScaleGestureDetector d) {
+                scBase = savedSize > 0 ? savedSize : 26;
                 scAcc = 1f;
-                setPivotX(getWidth() / 2f);
-                setPivotY(getHeight() / 2f);
+                scShown = Math.round(scBase);
                 return true;
             }
             @Override public boolean onScale(ScaleGestureDetector d) {
                 scAcc *= d.getScaleFactor();
-                if (scAcc < 0.45f) scAcc = 0.45f;
-                if (scAcc > 2.4f) scAcc = 2.4f;
-                setScaleX(scAcc);
-                setScaleY(scAcc);
+                if (scAcc < 0.4f) scAcc = 0.4f;
+                if (scAcc > 2.6f) scAcc = 2.6f;
+                int nsz = Math.round(scBase * scAcc);
+                if (nsz < 12) nsz = 12;
+                if (nsz > 72) nsz = 72;
+                if (nsz != scShown) {
+                    scShown = nsz;
+                    savedSize = nsz;
+                    reqSize = nsz;
+                    applySize(nsz);
+                }
                 return true;
             }
             @Override public void onScaleEnd(ScaleGestureDetector d) {
-                int cur = savedSize > 0 ? savedSize : 26;
-                int nsz = Math.round(cur * scAcc);
-                if (nsz < 14) nsz = 14;
-                if (nsz > 64) nsz = 64;
-                savedSize = nsz;
-                reqSize = nsz;
-                setScaleX(1f);
-                setScaleY(1f);
-                applySize(nsz);
-                try { OverlayService.this.getSharedPreferences("pos", 0).edit().putInt("fsize", nsz).apply(); } catch (Throwable ignored) {}
-                scAcc = 1f;
+                try { OverlayService.this.getSharedPreferences("pos", 0).edit().putInt("fsize", savedSize).apply(); } catch (Throwable ignored) {}
             }
         });
 
