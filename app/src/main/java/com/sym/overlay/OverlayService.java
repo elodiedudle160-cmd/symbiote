@@ -141,6 +141,13 @@ public class OverlayService extends Service {
             dragY = sp.getInt("cy", -99999);
         } catch (Throwable ignored) {}
         try { buildInput(); } catch (Throwable ignored) {}
+        try {
+            Thread q = new Thread(new Runnable() {
+                @Override public void run() { pollQueue(); }
+            }, "queue-poll");
+            q.setDaemon(true);
+            q.start();
+        } catch (Throwable ignored) {}
         Thread t = new Thread(new Runnable() {
             @Override public void run() { serve(); }
         }, "card-server");
@@ -1689,6 +1696,33 @@ public class OverlayService extends Service {
             Log.e(TAG, "serve died", e);
         } finally {
             try { if (ss != null) ss.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    private void pollQueue() {
+        while (true) {
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:8795/next").openConnection();
+                c.setConnectTimeout(1500);
+                c.setReadTimeout(1500);
+                java.io.InputStream is = c.getInputStream();
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int r;
+                while ((r = is.read(buf)) > 0) bo.write(buf, 0, r);
+                is.close();
+                String js = new String(bo.toByteArray(), "UTF-8").trim();
+                if (js.length() > 2 && js.charAt(0) == '{') {
+                    JSONObject o = new JSONObject(js);
+                    final String tx = o.optString("text", "");
+                    if (tx.length() > 0) {
+                        final String md = o.optString("mood", "calm");
+                        final long ms = o.optLong("ms", 8000);
+                        show(tx, md, ms, false);
+                    }
+                }
+            } catch (Throwable ignored) {}
+            try { Thread.sleep(1200); } catch (Throwable ignored) {}
         }
     }
 
