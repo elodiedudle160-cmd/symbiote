@@ -26,6 +26,7 @@ import android.os.Vibrator;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -139,6 +140,7 @@ public class OverlayService extends Service {
             android.content.SharedPreferences sp = getSharedPreferences("pos", 0);
             dragX = sp.getInt("cx", -99999);
             dragY = sp.getInt("cy", -99999);
+            savedSize = sp.getInt("fsize", 0);
         } catch (Throwable ignored) {}
         try { buildInput(); } catch (Throwable ignored) {}
         try {
@@ -533,6 +535,7 @@ public class OverlayService extends Service {
     }
 
     private int reqX = -999, reqY = -999, reqSize = 0, reqSpeed = 0;
+    private int savedSize = 0;
     private java.util.ArrayList<String> reqScript = null;
     private boolean reqHold = false;
     private int refuseN = 0;
@@ -747,6 +750,13 @@ public class OverlayService extends Service {
 
         void beginSink() { if (exitT < 0) exitT = System.currentTimeMillis(); invalidate(); postInvalidateOnAnimation(); }
 
+        void setSize(int sp) {
+            pt.setTextSize(dp(sp));
+            layoutChars();
+            invalidate();
+            postInvalidateOnAnimation();
+        }
+
         private void layoutChars() {
             int vw = getWidth();
             if (vw <= 0) vw = getResources().getDisplayMetrics().widthPixels;
@@ -916,6 +926,27 @@ public class OverlayService extends Service {
             }
         };
 
+        private final ScaleGestureDetector sgd = new ScaleGestureDetector(getContext(), new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector d) {
+                int cur = savedSize > 0 ? savedSize : 26;
+                int nsz = Math.round(cur * d.getScaleFactor());
+                if (nsz < 14) nsz = 14;
+                if (nsz > 64) nsz = 64;
+                if (nsz != cur) {
+                    savedSize = nsz;
+                    reqSize = nsz;
+                    applySize(nsz);
+                    try { OverlayService.this.getSharedPreferences("pos", 0).edit().putInt("fsize", nsz).apply(); } catch (Throwable ignored) {}
+                }
+                return true;
+            }
+        });
+
+        void applySize(int sp) {
+            r.setTextSize(sp); c.setTextSize(sp); w.setTextSize(sp); g1.setTextSize(sp); g2.setTextSize(sp);
+            if (lt != null) lt.setSize(sp);
+        }
+
         GlitchCard(Context ctx) {
             super(ctx);
             setClickable(true);
@@ -952,6 +983,7 @@ public class OverlayService extends Service {
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     switch (e.getActionMasked()) {
                         case MotionEvent.ACTION_DOWN:
+                            sgd.onTouchEvent(e);
                             startY = lpCard.y;
                             startX = lpCard.x;
                             downY = (int) e.getRawY();
@@ -962,6 +994,8 @@ public class OverlayService extends Service {
                             ui.postDelayed(press, 640);
                             return true;
                         case MotionEvent.ACTION_MOVE: {
+                            sgd.onTouchEvent(e);
+                            if (sgd.isInProgress()) { moved = true; ui.removeCallbacks(press); return true; }
                             int d = (int) e.getRawY() - downY;
                             int ddx = (int) e.getRawX() - downX2;
                             if (Math.abs(d) > dp(6) || Math.abs(ddx) > dp(6)) { moved = true; ui.removeCallbacks(press); }
@@ -1071,10 +1105,12 @@ public class OverlayService extends Service {
             w.setVisibility(View.GONE);
             if (lt != null) {
                 lt.setVisibility(View.VISIBLE);
-                int dsz = reqSize > 0 ? reqSize : (("angry".equals(mood) || "error".equals(mood)) ? 19 : 15);
+                int dsz = reqSize > 0 ? reqSize : (savedSize > 0 ? savedSize : (("angry".equals(mood) || "error".equals(mood)) ? 19 : 26));
                 lt.onLayout = null;
                 refuseN = 0;
-                lt.start(reqScript, reqStyle, base, reqHold);
+                org.json.JSONObject st2 = reqStyle == null ? new org.json.JSONObject() : new org.json.JSONObject(reqStyle.toString());
+                try { st2.put("size", dsz); } catch (Throwable ignored) {}
+                lt.start(reqScript, st2, base, reqHold);
             }
         }
 
