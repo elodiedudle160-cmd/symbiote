@@ -135,6 +135,11 @@ public class OverlayService extends Service {
         buildFull();
         buildDialog();
         buildStorm();
+        try {
+            android.content.SharedPreferences sp = getSharedPreferences("pos", 0);
+            dragX = sp.getInt("cx", -99999);
+            dragY = sp.getInt("cy", -99999);
+        } catch (Throwable ignored) {}
         try { buildInput(); } catch (Throwable ignored) {}
         Thread t = new Thread(new Runnable() {
             @Override public void run() { serve(); }
@@ -187,6 +192,7 @@ public class OverlayService extends Service {
     private android.widget.EditText inEdit;
     private boolean inputOpen = false;
     private int imeH = 0;
+    private int dragX = -99999, dragY = -99999;
     private int lastImeH = 0;
     private WindowManager.LayoutParams lpInput;
     private boolean voiceOn = true;
@@ -395,13 +401,6 @@ public class OverlayService extends Service {
             lpInput.y = top;
             try { if (inBox.getParent() != null) wm.updateViewLayout(inBox, lpInput); } catch (Throwable ignored) {}
         }
-        try {
-            if (card != null && card.getVisibility() == View.VISIBLE && card.getHeight() > 0) {
-                int lim = top - card.getHeight() - dp(10);
-                if (lim < dp(8)) lim = dp(8);
-                if (lpCard.y > lim) { lpCard.y = lim; wm.updateViewLayout(card, lpCard); }
-            }
-        } catch (Throwable ignored) {}
     }
 
     private void showInput() {
@@ -564,8 +563,14 @@ public class OverlayService extends Service {
                 if (sx < 0) sx = reqX != -999 ? reqX : 10;
                 if (sy < 0) sy = reqY != -999 ? reqY : 360;
                 lpCard.gravity = Gravity.TOP | Gravity.LEFT;
-                lpCard.x = dp(sx);
-                lpCard.y = dp(sy);
+                boolean fixed = (reqStyle != null && (reqStyle.optInt("x", -1) >= 0 || reqStyle.optInt("y", -1) >= 0)) || reqX != -999 || reqY != -999;
+                if (!fixed && dragX != -99999) {
+                    lpCard.x = dragX;
+                    lpCard.y = dragY;
+                } else {
+                    lpCard.x = dp(sx);
+                    lpCard.y = dp(sy);
+                }
                 lpCard.width = mw > 0 ? dp(mw) : Math.max(dp(120), scrW - dp(sx) - dp(4));
                 try { wm.updateViewLayout(card, lpCard); } catch (Throwable ignored) {}
                 card.setMood(mood, text);
@@ -961,7 +966,13 @@ public class OverlayService extends Service {
                         case MotionEvent.ACTION_UP:
                         case MotionEvent.ACTION_CANCEL:
                             ui.removeCallbacks(press);
-                            if (moved || longFired) return true;
+                            if (moved) {
+                                dragX = lpCard.x;
+                                dragY = lpCard.y;
+                                try { getSharedPreferences("pos", 0).edit().putInt("cx", dragX).putInt("cy", dragY).apply(); } catch (Throwable ignored) {}
+                                return true;
+                            }
+                            if (longFired) return true;
                             long now = System.currentTimeMillis();
                             if (now - lastTap < 320) {
                                 lastTap = 0;
