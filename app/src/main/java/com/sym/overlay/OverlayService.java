@@ -1718,6 +1718,9 @@ public class OverlayService extends Service {
                     if (tx.length() > 0) {
                         final String md = o.optString("mood", "calm");
                         final long ms = o.optLong("ms", 8000);
+                        JSONObject st = o.optJSONObject("style");
+                        if (st == null) { st = new JSONObject(); st.put("size", 26); st.put("weight", 700); }
+                        reqStyle = st;
                         show(tx, md, ms, false);
                     }
                 }
