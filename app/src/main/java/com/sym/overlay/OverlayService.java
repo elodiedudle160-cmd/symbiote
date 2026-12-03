@@ -965,7 +965,7 @@ public class OverlayService extends Service {
             setClickable(true);
             LinearLayout col = new LinearLayout(ctx);
             col.setOrientation(LinearLayout.VERTICAL);
-            col.setPadding(dp(2), dp(6), dp(2), dp(6));
+            col.setPadding(dp(18), dp(14), dp(18), dp(14));
             g1 = mkText(0x88FFFFFF, 15);
             g2 = mkText(0x88FFFFFF, 15);
             r = mkText(0xFFFFFFFF, 15);
@@ -1035,7 +1035,7 @@ public class OverlayService extends Service {
                             }
                             return true;
                     }
-                    return false;
+                    return true;
                 }
             });
         }
